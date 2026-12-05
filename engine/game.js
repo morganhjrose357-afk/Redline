@@ -303,6 +303,7 @@ export class Game {
   /** Corners whose line is crossed moving from `from` to `to` (absolute positions). */
   cornersCrossed(from, to) {
     const out = [];
+    to = Math.min(to, this.finishPos()); // corners after the finish line don't count
     if (to <= from) return out;
     for (const corner of this.map.corners) {
       if (this.sprint) {

@@ -133,7 +133,6 @@ function show(id) {
 function render() {
   if (!S.room) {
     show('home');
-    renderLastRace();
     $('#results').classList.add('hidden');
     return;
   }
@@ -254,6 +253,7 @@ function setIfIdle(input, value) {
 
 let lastPreviewKey = '';
 function renderLobby() {
+  renderLastRace();
   const r = S.room;
   const host = isHost();
   const me = r.members.find((m) => m.id === S.you);
@@ -460,6 +460,7 @@ function drawProjection(from, speed, label) {
 
 function cornersCrossed(g, from, to) {
   const out = [];
+  to = Math.min(to, g.laps * g.N); // corners after the finish line don't count
   if (to <= from) return out;
   g.map.corners.forEach((c, i) => {
     if (g.sprint) {
@@ -1191,7 +1192,7 @@ function saveLastRace(g) {
     const p = byId(g, id);
     return { id, name: p.name, color: p.color, place: p.place, retired: p.retired, classified: p.classified, lap: p.lap, stats: p.stats };
   });
-  const data = { at: Date.now(), track: g.map.name, sprint: !!g.sprint, laps: g.laps, finishPos: g.laps * g.N, rounds: g.round, you: S.you, players, history: g.history };
+  const data = { room: S.room?.code, at: Date.now(), track: g.map.name, sprint: !!g.sprint, laps: g.laps, finishPos: g.laps * g.N, rounds: g.round, you: S.you, players, history: g.history };
   try {
     localStorage.setItem(REVIEW_KEY, JSON.stringify(data));
   } catch {
@@ -1239,7 +1240,14 @@ function positionsByRound(r) {
 function renderLastRace() {
   const box = $('#last-race');
   const r = loadLastRace();
-  if (!r?.history?.length) return box.classList.add('hidden');
+  // Only this room's previous race.
+  if (!r?.history?.length || !S.room || r.room !== S.room.code) {
+    box.dataset.key = '';
+    return box.classList.add('hidden');
+  }
+  const key = `${r.room}|${r.at}|${window.innerWidth < 600}`;
+  if (box.dataset.key === key && !box.classList.contains('hidden')) return; // keep it (and the open details) as is
+  box.dataset.key = key;
   box.classList.remove('hidden');
   const when = new Date(r.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
   const result = (p) => (p.retired ? 'Out' : p.classified ? `Running (lap ${p.lap})` : 'Finished');
@@ -1279,7 +1287,7 @@ function renderLastRace() {
     .join('');
 
   box.innerHTML = `
-    <h2>Your last race</h2>
+    <h2>Last race</h2>
     <div class="sub">${esc(r.track)} · ${r.sprint ? 'sprint' : `${r.laps} lap${r.laps > 1 ? 's' : ''}`} · ${r.rounds} rounds · ${esc(when)}</div>
     <div class="rounds-wrap stats"><table>
       <tr><th>#</th><th>Driver</th><th>Result</th><th class="num">Spin-outs</th><th class="num">Smoke paid</th><th class="num">Boosts</th><th class="num">Drafts</th></tr>
@@ -1330,8 +1338,6 @@ function renderLastRace() {
     xh.setAttribute('visibility', 'hidden');
   };
 }
-renderLastRace();
-
 // ── RESULTS ──
 let savedRaceKey = '';
 function renderResults(g) {

@@ -367,9 +367,10 @@ body.offline .join-row, body.offline #btn-copy, body.offline .room-code, body.of
 @media (max-width: 900px) { #playzone .card .tx { display: none; } #playzone .card .v { font-size: 24px; } }
 
 /* Home: review of your last race */
-#home { grid-auto-flow: row; align-content: center; gap: 18px; padding: 24px 0; }
-.home-card.review { width: min(820px, 94vw); padding: 22px; }
-.review h2 { margin: 0 0 2px; font-size: 18px; }
+#last-race { margin: 14px 14px 0; }
+.review svg.pos-chart { max-width: 820px; }
+.review .rounds-wrap.stats table { max-width: 820px; }
+.review h2 { margin: 0 0 2px; }
 .review .sub { color: var(--dim); font-size: 12px; margin-bottom: 12px; }
 .review table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .review th { text-align: left; color: var(--dim); font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: .5px; padding: 4px 6px; border-bottom: 1px solid var(--line); }
@@ -392,4 +393,5 @@ body.offline .join-row, body.offline #btn-copy, body.offline .room-code, body.of
 .review .key { color: var(--dim); font-size: 11px; margin-top: 6px; }
 .review th.num { text-align: right; }
 .review .rounds-wrap.stats { max-height: none; margin: 0; }
-@media (max-width: 600px) { .home-card.review { padding: 14px; } }
+
+.review .rounds-wrap table { max-width: 820px; } .review .rounds-wrap td.num:first-child { text-align: left; }
