@@ -214,7 +214,7 @@ The race runs in the order of the path points. Cars line up on the grid just beh
 
 **Sprint tracks** (`"type": "sprint"`) are open roads, straight or curvy: the race starts at point 0 (white line) and finishes at the last point (chequered line), with no laps. The game adds a straight run-up behind the start for the grid and a short run-off after the finish, so leave a little room for both inside the canvas. See `mods/core/maps/canyon-dash.json`.
 
-**Auto corners.** The editor's ⚙ Auto corners button (or `autoCorners(map)` in `public/shared/auto-corners.js`) finds every bend, puts the corner line at its sharpest point and suggests a limit from how tight it is. Tweak the limits afterwards.
+**Auto corners.** The editor's ⚙ Auto corners button (or `autoCorners(map)` in `public/shared/auto-corners.js`) measures how much the road's heading changes across each space, groups neighbouring spaces that turn the same way into bends (60° or more), puts the corner line where the bend is sharpest and sets the limit from how sharp that is (gentle sweeps get a high limit, tight hairpins a low one). Long hairpins (150° or more over 5+ spaces) get two corners, one on the way in and one on the way out. Options: `autoCorners(map, { minTurn, split, fast, slow })`. Tweak the limits afterwards.
 
 To ship a track, drop the `.json` file into any mod's `maps/` folder. See `mods/track-pack` for an example.
 

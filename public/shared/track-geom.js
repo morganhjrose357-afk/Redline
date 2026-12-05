@@ -4,11 +4,57 @@
 // sprint tracks ("type": "sprint") run from the first point to the last, with a
 // straight run-up behind the start line for the grid and run-off past the finish.
 
-function catmull(p0, p1, p2, p3, t) {
-  const t2 = t * t;
-  const t3 = t2 * t;
-  const f = (a, b, c, d) => 0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
-  return [f(p0[0], p1[0], p2[0], p3[0]), f(p0[1], p1[1], p2[1], p3[1])];
+/**
+ * Centripetal Catmull-Rom (alpha 0.5): a smooth curve through p1→p2 that never
+ * overshoots, kinks or loops, even when control points are bunched up or
+ * unevenly spaced (the plain version bulges out on sharp turns).
+ */
+function catmull(p0, p1, p2, p3, u) {
+  const knot = (a, b) => Math.max(1e-4, Math.sqrt(Math.hypot(b[0] - a[0], b[1] - a[1])));
+  const t0 = 0;
+  const t1 = t0 + knot(p0, p1);
+  const t2 = t1 + knot(p1, p2);
+  const t3 = t2 + knot(p2, p3);
+  const t = t1 + (t2 - t1) * u;
+  const lerp = (a, b, ta, tb) => [((tb - t) * a[0] + (t - ta) * b[0]) / (tb - ta), ((tb - t) * a[1] + (t - ta) * b[1]) / (tb - ta)];
+  const A1 = lerp(p0, p1, t0, t1);
+  const A2 = lerp(p1, p2, t1, t2);
+  const A3 = lerp(p2, p3, t2, t3);
+  const B1 = lerp(A1, A2, t0, t2);
+  const B2 = lerp(A2, A3, t1, t3);
+  return lerp(B1, B2, t1, t2);
+}
+
+function segHit(a, b, c, d) {
+  const r = [b[0] - a[0], b[1] - a[1]];
+  const q = [d[0] - c[0], d[1] - c[1]];
+  const den = r[0] * q[1] - r[1] * q[0];
+  if (Math.abs(den) < 1e-9) return null;
+  const t = ((c[0] - a[0]) * q[1] - (c[1] - a[1]) * q[0]) / den;
+  const u = ((c[0] - a[0]) * r[1] - (c[1] - a[1]) * r[0]) / den;
+  return t > 0 && t < 1 && u > 0 && u < 1 ? [a[0] + r[0] * t, a[1] + r[1] * t] : null;
+}
+
+/**
+ * Remove the little loops an offset line makes on a bend tighter than the
+ * offset (e.g. the inside edge of a hairpin): where the line crosses itself
+ * nearby, cut straight across.
+ */
+export function untangle(pts, window = 160) {
+  const out = [];
+  for (let i = 0; i < pts.length; i++) {
+    out.push(pts[i]);
+    if (i + 1 >= pts.length) break;
+    for (let j = Math.min(pts.length - 2, i + window); j >= i + 2; j--) {
+      const x = segHit(pts[i], pts[i + 1], pts[j], pts[j + 1]);
+      if (x) {
+        out.push(x);
+        i = j; // continue from the far side of the loop
+        break;
+      }
+    }
+  }
+  return out;
 }
 
 const mirror = (a, b) => [2 * a[0] - b[0], 2 * a[1] - b[1]];
@@ -162,7 +208,7 @@ export function buildTrack(map) {
     /** Centre line as drawn (for sprints this includes the run-up and run-off). */
     road: samples,
     offsetPolyline(off) {
-      return samples.map((p, i) => [p[0] + normals[i][0] * off, p[1] + normals[i][1] * off]);
+      return untangle(samples.map((p, i) => [p[0] + normals[i][0] * off, p[1] + normals[i][1] * off]));
     },
     carPoint(s, laneOff) {
       const p = pointAt(s);

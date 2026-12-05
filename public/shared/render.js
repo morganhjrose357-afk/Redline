@@ -1,6 +1,6 @@
 // SVG track renderer shared by the game and the map editor.
 
-import { buildTrack } from './track-geom.js';
+import { buildTrack, untangle } from './track-geom.js';
 import { el } from './render-el.js';
 import { drawGround, drawWater, drawNature, drawGrandstand, drawTyres } from './scenery.js';
 
@@ -77,12 +77,12 @@ export function renderTrack(svg, map, opts = {}) {
     const side = c.kerbSide ?? (sign > 0 ? -1 : 1);
     kerbSpans.push({ s0, s1, side, apex: T.sAtBoundary(c.space) });
     const off = side * (W / 2 + 3);
-    const pts = [];
+    const raw = [];
     for (let sv = s0; sv <= s1; sv += 4) {
       const p = T.pointAt(sv);
-      pts.push(`${(p.x + p.nx * off).toFixed(1)},${(p.y + p.ny * off).toFixed(1)}`);
+      raw.push([p.x + p.nx * off, p.y + p.ny * off]);
     }
-    const d = 'M' + pts.join('L');
+    const d = 'M' + untangle(raw).map((q) => `${q[0].toFixed(1)},${q[1].toFixed(1)}`).join('L');
     el('path', { d, fill: 'none', stroke: '#ffffff', 'stroke-width': 5, 'stroke-linecap': 'butt' }, kerbs);
     el('path', { d, fill: 'none', stroke: '#e63946', 'stroke-width': 5, 'stroke-dasharray': '7 7', 'stroke-linecap': 'butt' }, kerbs);
   }
