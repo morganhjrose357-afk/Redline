@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Redline</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%23e63946'/><path d='M6 22h20M10 16h12' stroke='white' stroke-width='4' stroke-linecap='round'/></svg>">
+</head>
+<body>
+  <div id="conn" class="hidden">Reconnecting…</div>
+  <div id="toast" class="hidden"></div>
+
+  <!-- HOME -->
+  <section id="home" class="screen">
+    <div class="home-card">
+      <h1 class="logo">RED<span>LINE</span></h1>
+      <p class="tag">Push your engine. Mind the corners. Race your friends live.</p>
+      <label>Your name <input id="home-name" maxlength="20" placeholder="Driver name"></label>
+      <div class="home-actions">
+        <button id="btn-create" class="primary">Create a room</button>
+        <div class="join-row">
+          <input id="home-code" maxlength="4" placeholder="CODE">
+          <button id="btn-join">Join</button>
+        </div>
+      </div>
+      <p class="offline-note offline-only"><b>Practice mode.</b> This version runs in your browser against bots, with the full rules, house rules, mods and custom tracks. To race friends live, run the Redline server (see the README).</p>
+      <p class="links"><a href="editor.html" target="_blank">Track editor</a> · <a href="MODDING.md" target="_blank">Modding guide</a> · <a href="#" id="btn-howto">How to play</a></p>
+    </div>
+  </section>
+
+  <!-- LOBBY -->
+  <section id="lobby" class="screen hidden">
+    <header class="bar">
+      <h1 class="logo small">RED<span>LINE</span></h1>
+      <span class="chip offline-only">Practice mode · you vs bots</span>
+      <div class="room-code">Room <b id="lobby-code"></b> <button id="btn-copy" class="ghost">Copy invite link</button></div>
+      <div class="spacer"></div>
+      <a href="#" id="btn-howto2" class="ghost-link">How to play</a>
+      <button id="btn-leave" class="ghost">Leave</button>
+    </header>
+    <div class="lobby-grid">
+      <div class="panel">
+        <h2>Drivers</h2>
+        <ul id="lobby-members" class="members"></ul>
+        <div class="row" id="host-member-actions">
+          <button id="btn-addbot">+ Add bot</button>
+        </div>
+        <h3>You</h3>
+        <div class="row">
+          <input id="me-name" maxlength="20">
+          <input id="me-color" type="color">
+          <label class="check" id="me-spectate-wrap"><input type="checkbox" id="me-spectate"> Spectate</label>
+        </div>
+        <button id="btn-start" class="primary big">Start race</button>
+        <p id="start-hint" class="hint"></p>
+        <h3>Chat</h3>
+        <div class="chat" id="lobby-chat"></div>
+        <form class="chat-form" data-chat><input placeholder="Say something…" maxlength="300"></form>
+      </div>
+      <div class="panel">
+        <h2>Track</h2>
+        <select id="set-map"></select>
+        <svg id="map-preview" class="map-preview"></svg>
+        <p id="map-desc" class="hint"></p>
+        <h2>Mods</h2>
+        <div id="mod-list" class="mod-list"></div>
+        <button id="btn-refresh" class="ghost small">↻ Reload mods from disk</button>
+        <p id="catalog-error" class="error hidden"></p>
+      </div>
+      <div class="panel settings-panel">
+        <h2>House rules <span class="hint">(blank = default)</span></h2>
+        <div id="quick-settings"></div>
+        <details>
+          <summary>Advanced rules (JSON)</summary>
+          <p class="hint">Merged over everything else. Example: <code>{"gears":{"1":{"cool":4}},"deck":{"t5":2}}</code></p>
+          <textarea id="set-advanced" rows="6" spellcheck="false"></textarea>
+          <button id="btn-show-rules" class="ghost small">Show full effective rules</button>
+          <pre id="effective-rules" class="hidden"></pre>
+        </details>
+        <details>
+          <summary>Custom track (paste JSON from the editor)</summary>
+          <textarea id="set-custommap" rows="6" spellcheck="false" placeholder='{"name":"My Track", "spaces":50, "path":[[x,y],…], "corners":[…]}'></textarea>
+        </details>
+      </div>
+    </div>
+  </section>
+
+  <!-- RACE -->
+  <section id="race" class="screen hidden">
+    <header class="bar race-bar">
+      <h1 class="logo small">RED<span>LINE</span></h1>
+      <div id="race-status"></div>
+      <div id="notices"></div>
+      <div class="spacer"></div>
+      <div id="timer" class="timer hidden"><div class="timer-fill"></div><span></span></div>
+      <label class="check small" title="Let the AI drive for you"><input type="checkbox" id="autopilot"> Autopilot</label>
+      <button id="btn-abort" class="ghost small hidden">End race</button>
+    </header>
+    <div id="tracker"></div>
+    <div class="race-main">
+      <div class="board-wrap"><svg id="board"></svg></div>
+      <aside class="side">
+        <div id="standings"></div>
+        <div class="log" id="log"></div>
+        <div class="chat small" id="race-chat"></div>
+        <form class="chat-form" data-chat><input placeholder="Chat…" maxlength="300"></form>
+      </aside>
+    </div>
+    <div id="dock">
+      <div class="dock-mid">
+        <div id="action"></div>
+        <div class="dock-row">
+          <div id="playzone" data-drop="play"></div>
+          <div id="hand" data-drop="hand"></div>
+          <div id="piles">
+            <div id="gearbox"></div>
+            <div id="smokepile" class="pile" data-drop="cool"></div>
+            <div id="discardpile" class="pile" data-drop="discard"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- RESULTS -->
+  <div id="results" class="modal hidden">
+    <div class="modal-card">
+      <h2>🏁 Results</h2>
+      <table id="results-table"></table>
+      <div class="row center" id="results-actions"></div>
+    </div>
+  </div>
+
+  <!-- HOW TO PLAY -->
+  <div id="howto" class="modal hidden">
+    <div class="modal-card howto">
+      <button class="close ghost">✕</button>
+      <h2>How to play Redline</h2>
+      <p><b>Goal:</b> complete the laps first. Each round everyone plans at the same time, then cars move one by one, leader first.</p>
+      <h3>1 · Plan (secret, simultaneous)</h3>
+      <p>Pick a <b>gear</b>. Your gear is how many cards you play (gear 1 = 1 card … gear 4 = 4). Shifting one gear up or down is free; skipping a gear costs Smoke. Then drag that many cards from your hand into the play zone. Click a card (without dragging) to preview where it would take you; click it again to clear the preview. Depending on the host's lock-in setting, your plan locks automatically, needs a Confirm, or stays changeable for a while.</p>
+      <h3>2 · Move</h3>
+      <p>Your played cards add up to your <b>speed</b>; your car moves that many spaces. Full spaces block you. The last car (last two in big races) is the <b>Underdog</b> and gets +1 speed and +1 cooling.</p>
+      <h3>3 · React (your turn)</h3>
+      <ul>
+        <li><b>Boost:</b> pay 1 Smoke, flip cards until a Throttle, add it to your speed.</li>
+        <li><b>Cool:</b> low gears let you return Smoke cards from your hand to your engine (gear 1: 3, gear 2: 1). Drag them onto the grey Smoke pile.</li>
+        <li><b>Draft:</b> if you stopped next to or right behind another car, slide 2 more spaces for free.</li>
+        <li><b>Discard</b> any cards you don't want (not Smoke or Wobble) by dragging them to the red discard pile, then refill to 7.</li>
+      </ul>
+      <h3>4 · Corners</h3>
+      <p>Each red line has a speed limit. Cross it faster and you pay 1 Smoke from your engine per point over. Can't pay? You <b>spin out</b>: dumped back before the corner, down to gear 1, with Wobble cards in hand. (The host can change all of this.)</p>
+      <h3>Racing line</h3>
+      <p>The bold white edge marks the inside lane. When two cars share a space, the one on that side is ahead.</p>
+      <p>Thin red-and-white strips mark the outside of each bend.</p>
+      <h3>Smoke</h3>
+      <p>Smoke you spend goes into your discard pile and comes back into your hand later, clogging it. Smoke can only be played when you have nothing else. Plan your heat budget!</p>
+    </div>
+  </div>
+
+  <script type="module" src="client.js"></script>
+</body>
+</html>

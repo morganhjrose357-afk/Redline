@@ -1,0 +1,27 @@
+{
+  "id": "nitro-pack",
+  "name": "Nitro Pack",
+  "version": "1.0.0",
+  "description": "Example card mod. Adds Nitro (huge speed, costs Smoke), Pit Signal (cool + draw) and Double or Nothing (a custom scripted effect). One of each goes in every deck.",
+  "script": "mod.js",
+  "cards": [
+    {
+      "id": "nitro", "name": "Nitro", "kind": "special", "value": 0, "color": "#e0245e",
+      "effects": [{ "type": "speed", "amount": 6 }, { "type": "smoke", "amount": 2 }],
+      "text": "+6 speed. Take 2 Smoke."
+    },
+    {
+      "id": "pit-signal", "name": "Pit Signal", "kind": "special", "value": 1, "color": "#1aa7a0",
+      "effects": [{ "type": "cool", "amount": 2 }, { "type": "draw", "amount": 1 }],
+      "text": "Cool 2 extra Smoke. Draw 1 card."
+    },
+    {
+      "id": "double", "name": "Double or Nothing", "kind": "special", "value": 0, "color": "#c9a227",
+      "effects": [{ "type": "doubleOrNothing" }],
+      "text": "Flip the top card. Throttle 3+: add double its value. Otherwise take 1 Smoke."
+    }
+  ],
+  "rules": {
+    "deck": { "nitro": 1, "pit-signal": 1, "double": 1 }
+  }
+}

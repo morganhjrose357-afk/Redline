@@ -1,0 +1,7 @@
+{
+  "id": "track-pack",
+  "name": "Track Pack: Sunset Speedway",
+  "version": "1.0.0",
+  "description": "Example of a maps-only mod. Adds a fast three-lane oval.",
+  "maps": "maps/"
+}

@@ -1,0 +1,10 @@
+{
+  "id": "wet-weather",
+  "name": "Wet Weather",
+  "version": "1.0.0",
+  "description": "Example scripted mod. The track can be dry or wet and the weather changes during the race. In the wet, every corner limit drops by 1 and drafting gives 1 less space.",
+  "script": "mod.js",
+  "rules": {
+    "weather": { "startWetChance": 0.4, "changeChance": 0.2, "wetCornerPenalty": 1, "wetDraftPenalty": 1 }
+  }
+}

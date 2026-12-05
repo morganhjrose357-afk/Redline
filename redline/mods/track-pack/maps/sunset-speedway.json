@@ -1,0 +1,93 @@
+{
+  "id": "sunset-speedway",
+  "name": "Sunset Speedway",
+  "description": "A fast, wide oval. Few corners, lots of drafting, big boosts.",
+  "spaces": 60,
+  "lanes": 3,
+  "laps": 3,
+  "width": 60,
+  "size": [
+    1000,
+    650
+  ],
+  "background": "#8a5a3c",
+  "decor": [
+    {
+      "shape": "rect",
+      "x": 300,
+      "y": 230,
+      "width": 400,
+      "height": 190,
+      "rx": 90,
+      "fill": "#3f7a4a"
+    },
+    {
+      "shape": "text",
+      "x": 500,
+      "y": 335,
+      "text": "SUNSET SPEEDWAY",
+      "fill": "#ffffff66",
+      "size": 30
+    }
+  ],
+  "path": [
+    [
+      500,
+      100
+    ],
+    [
+      800,
+      100
+    ],
+    [
+      920,
+      220
+    ],
+    [
+      920,
+      430
+    ],
+    [
+      800,
+      550
+    ],
+    [
+      500,
+      550
+    ],
+    [
+      200,
+      550
+    ],
+    [
+      80,
+      430
+    ],
+    [
+      80,
+      220
+    ],
+    [
+      200,
+      100
+    ]
+  ],
+  "corners": [
+    {
+      "space": 8,
+      "limit": 6
+    },
+    {
+      "space": 21,
+      "limit": 7
+    },
+    {
+      "space": 38,
+      "limit": 5
+    },
+    {
+      "space": 51,
+      "limit": 7
+    }
+  ]
+}

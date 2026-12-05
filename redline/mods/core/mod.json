@@ -1,0 +1,77 @@
+{
+  "id": "core",
+  "name": "Redline Core",
+  "version": "1.0.0",
+  "description": "The base game: cards, rules and tracks. Everything here can be overridden by other mods or by lobby settings.",
+
+  "cards": [
+    { "id": "t1", "name": "Throttle 1", "kind": "throttle", "value": 1, "color": "#4f7cac" },
+    { "id": "t2", "name": "Throttle 2", "kind": "throttle", "value": 2, "color": "#3f9e8f" },
+    { "id": "t3", "name": "Throttle 3", "kind": "throttle", "value": 3, "color": "#7ea83a" },
+    { "id": "t4", "name": "Throttle 4", "kind": "throttle", "value": 4, "color": "#d99a1e" },
+    { "id": "t5", "name": "Throttle 5", "kind": "throttle", "value": 5, "color": "#d9531e" },
+    {
+      "id": "coast", "name": "Lift & Coast", "kind": "special", "value": 1, "color": "#5aa9d6",
+      "effects": [{ "type": "cool", "amount": 1 }],
+      "text": "Cool 1 extra Smoke this turn."
+    },
+    {
+      "id": "brake", "name": "Late Brake", "kind": "special", "value": 2, "color": "#9c4fb0",
+      "effects": [{ "type": "cornerSpeed", "amount": -2 }],
+      "text": "Counts as 2 less speed for corner checks."
+    },
+    {
+      "id": "wobble", "name": "Wobble", "kind": "special", "value": 0, "color": "#8a6d3b",
+      "effects": [{ "type": "reveal" }],
+      "discardable": false,
+      "text": "Flip until a Throttle; add its value. Can't be discarded."
+    },
+    {
+      "id": "smoke", "name": "Smoke", "kind": "smoke", "value": 0, "color": "#555b63",
+      "text": "Clogs your hand. Cool it to clear it. Play only when nothing else."
+    }
+  ],
+
+  "rules": {
+    "handSize": 7,
+    "engineSmoke": 6,
+    "startGear": 1,
+    "maxPlayers": 8,
+    "lanes": null,
+    "laps": null,
+
+    "deck": { "t1": 3, "t2": 3, "t3": 3, "t4": 2, "t5": 1, "coast": 1, "brake": 1, "wobble": 2 },
+    "smokeCard": "smoke",
+    "shakenCard": "wobble",
+
+    "gears": {
+      "1": { "cards": 1, "cool": 3 },
+      "2": { "cards": 2, "cool": 1 },
+      "3": { "cards": 3, "cool": 0 },
+      "4": { "cards": 4, "cool": 0 }
+    },
+    "shifting": { "freeShift": 1, "maxShift": 2, "smokePerExtraGear": 1 },
+
+    "boost": { "enabled": true, "smokeCost": 1, "maxPerTurn": 1, "countsForCorners": true },
+    "draft": { "enabled": true, "distance": 2, "range": 1, "minSpeed": 1, "countsForCorners": false },
+    "underdog": { "enabled": true, "counts": { "2": 1, "5": 2 }, "bonusMove": 1, "bonusCool": 1, "countsForCorners": true },
+
+    "corners": { "smokePerExcess": 1 },
+    "overspeedFail": {
+      "payWhatYouCan": true,
+      "moveBack": "beforeCorner",
+      "extraSpacesBack": 0,
+      "shakenCards": { "1": 1, "2": 1, "3": 2, "4": 2, "default": 2 },
+      "shakenTo": "hand",
+      "resetGear": 1,
+      "skipTurns": 0,
+      "retire": false
+    },
+
+    "planning": { "lockMode": "instant", "graceSeconds": 4 },
+    "timers": { "plan": 0, "react": 0, "disconnectGrace": 20 },
+    "finish": { "endWhen": "allFinished", "tiebreak": "distance", "maxRounds": 120 }
+  },
+
+  "maps": "maps/"
+}

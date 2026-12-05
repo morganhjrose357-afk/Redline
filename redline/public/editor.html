@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Redline — Track Editor</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    body { display: flex; flex-direction: column; height: 100vh; }
+    .ed { flex: 1; display: grid; grid-template-columns: 1fr 340px; min-height: 0; }
+    .canvas { padding: 10px; display: grid; place-items: center; min-height: 0; }
+    #ed-svg { width: 100%; height: 100%; max-height: calc(100vh - 80px); background: #000; border-radius: 10px; user-select: none; }
+    .tools { background: var(--panel); border-left: 1px solid var(--line); padding: 12px; overflow-y: auto; }
+    .tools label { margin: 6px 0; font-size: 12px; color: var(--dim); }
+    .tools label input, .tools label select { width: 100%; color: var(--text); }
+    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .modes { display: flex; gap: 4px; }
+    .modes button.sel { background: var(--gold); color: #111; border-color: var(--gold); }
+    .corner-row { display: grid; grid-template-columns: 1fr 70px 70px 30px; gap: 4px; align-items: center; padding: 3px; border-radius: 6px; }
+    .corner-row.sel { background: #4a3b10; }
+    .corner-row input, .corner-row select { padding: 3px 4px; width: 100%; }
+    .pt { cursor: grab; }
+    .pt circle { fill: #ffd166; stroke: #111; stroke-width: 2; }
+    .pt text { font-size: 10px; font-weight: 800; fill: #111; pointer-events: none; }
+    #ed-json { height: 160px; }
+    .help li { color: var(--dim); font-size: 12px; margin: 3px 0; }
+  </style>
+</head>
+<body>
+  <header class="bar">
+    <h1 class="logo small">RED<span>LINE</span></h1><b>Track editor</b>
+    <div class="modes">
+      <button data-mode="path" class="sel">✎ Path</button>
+      <button data-mode="corners">⚑ Corners</button>
+    </div>
+    <label class="check small"><input type="checkbox" id="ed-numbers" checked> Space numbers</label>
+    <div class="spacer"></div>
+    <select id="ed-load"><option value="">Load a track…</option></select>
+    <button id="ed-new" class="ghost">New</button>
+    <a href="index.html" class="ghost-link">← Back to game</a>
+  </header>
+  <div class="ed">
+    <div class="canvas"><svg id="ed-svg"></svg></div>
+    <div class="tools">
+      <div class="grid2">
+        <label>ID <input id="f-id"></label>
+        <label>Name <input id="f-name"></label>
+        <label>Spaces <input id="f-spaces" type="number" min="8" max="200"></label>
+        <label>Laps <input id="f-laps" type="number" min="1" max="20"></label>
+        <label>Lanes <input id="f-lanes" type="number" min="1" max="4"></label>
+        <label>Track width <input id="f-width" type="number" min="20" max="120"></label>
+        <label>Grass colour <input id="f-bg" type="color"></label>
+      </div>
+      <label>Description <input id="f-desc"></label>
+
+      <h3>Corners</h3>
+      <div class="corner-row hint"><span>space</span><span>limit</span><span>badge</span><span></span></div>
+      <div id="ed-corners"></div>
+
+      <h3>JSON</h3>
+      <textarea id="ed-json" spellcheck="false"></textarea>
+      <div class="row">
+        <button id="ed-apply">Apply JSON</button>
+        <button id="ed-copy" class="primary">Copy</button>
+        <button id="ed-download">Download .json</button>
+      </div>
+      <p id="ed-err" class="error hidden"></p>
+
+      <h3>How to use</h3>
+      <ul class="help">
+        <li><b>Path mode:</b> click empty space to add a point (it goes into the nearest part of the loop). Drag points to move them. Right-click a point to delete it.</li>
+        <li>Point <b>0</b> is the start/finish line. The race runs in point order.</li>
+        <li><b>Corners mode:</b> click on the track to add a corner line there. Set its speed limit on the right. Click a badge to select it.</li>
+        <li>To play it: paste the JSON into the lobby’s <i>Custom track</i> box, or save it as a .json file in a mod’s <code>maps/</code> folder (see MODDING.md).</li>
+      </ul>
+    </div>
+  </div>
+  <script type="module" src="editor.js"></script>
+</body>
+</html>

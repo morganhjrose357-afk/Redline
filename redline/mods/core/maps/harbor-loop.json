@@ -1,0 +1,121 @@
+{
+  "id": "harbor-loop",
+  "name": "Harbor Loop",
+  "description": "A friendly first track: one long straight, a tight harbour chicane and flowing bends.",
+  "spaces": 56,
+  "lanes": 2,
+  "laps": 2,
+  "width": 46,
+  "size": [
+    1000,
+    650
+  ],
+  "background": "#2f6b45",
+  "decor": [
+    {
+      "shape": "water",
+      "x": 0,
+      "y": 590,
+      "width": 1000,
+      "height": 60,
+      "fill": "#2b6ea3",
+      "boats": 3
+    },
+    {
+      "shape": "ellipse",
+      "cx": 520,
+      "cy": 290,
+      "rx": 170,
+      "ry": 95,
+      "fill": "#3a7d52"
+    },
+    {
+      "shape": "text",
+      "x": 520,
+      "y": 298,
+      "text": "HARBOR LOOP",
+      "fill": "#ffffff55",
+      "size": 30
+    }
+  ],
+  "path": [
+    [
+      430,
+      110
+    ],
+    [
+      700,
+      105
+    ],
+    [
+      850,
+      135
+    ],
+    [
+      910,
+      260
+    ],
+    [
+      880,
+      420
+    ],
+    [
+      760,
+      520
+    ],
+    [
+      620,
+      500
+    ],
+    [
+      540,
+      420
+    ],
+    [
+      430,
+      430
+    ],
+    [
+      330,
+      530
+    ],
+    [
+      170,
+      520
+    ],
+    [
+      95,
+      390
+    ],
+    [
+      110,
+      200
+    ],
+    [
+      220,
+      120
+    ]
+  ],
+  "corners": [
+    {
+      "space": 10,
+      "limit": 5
+    },
+    {
+      "space": 22,
+      "limit": 4
+    },
+    {
+      "space": 28,
+      "limit": 3
+    },
+    {
+      "space": 34,
+      "limit": 4
+    },
+    {
+      "space": 48,
+      "limit": 5
+    }
+  ]
+}

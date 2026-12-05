@@ -1,0 +1,144 @@
+{
+  "id": "ridge-run",
+  "name": "Ridge Run",
+  "description": "A technical mountain circuit with a brutal hairpin. Gear management is everything.",
+  "spaces": 64,
+  "lanes": 2,
+  "laps": 2,
+  "width": 44,
+  "size": [
+    1000,
+    650
+  ],
+  "background": "#5b6b3a",
+  "decor": [
+    {
+      "shape": "ellipse",
+      "cx": 470,
+      "cy": 380,
+      "rx": 120,
+      "ry": 70,
+      "fill": "#6e7d48"
+    },
+    {
+      "shape": "ellipse",
+      "cx": 760,
+      "cy": 200,
+      "rx": 60,
+      "ry": 40,
+      "fill": "#7a6a50"
+    },
+    {
+      "shape": "text",
+      "x": 470,
+      "y": 388,
+      "text": "RIDGE RUN",
+      "fill": "#ffffff55",
+      "size": 28
+    }
+  ],
+  "path": [
+    [
+      500,
+      90
+    ],
+    [
+      760,
+      90
+    ],
+    [
+      880,
+      170
+    ],
+    [
+      860,
+      280
+    ],
+    [
+      720,
+      300
+    ],
+    [
+      640,
+      380
+    ],
+    [
+      720,
+      470
+    ],
+    [
+      880,
+      500
+    ],
+    [
+      860,
+      590
+    ],
+    [
+      600,
+      600
+    ],
+    [
+      420,
+      560
+    ],
+    [
+      330,
+      460
+    ],
+    [
+      200,
+      520
+    ],
+    [
+      90,
+      440
+    ],
+    [
+      110,
+      300
+    ],
+    [
+      250,
+      250
+    ],
+    [
+      260,
+      150
+    ],
+    [
+      350,
+      95
+    ]
+  ],
+  "corners": [
+    {
+      "space": 12,
+      "limit": 4
+    },
+    {
+      "space": 18,
+      "limit": 3
+    },
+    {
+      "space": 26,
+      "limit": 2
+    },
+    {
+      "space": 41,
+      "limit": 3
+    },
+    {
+      "space": 48,
+      "limit": 5
+    },
+    {
+      "space": 55,
+      "limit": 3
+    }
+  ],
+  "scenery": {
+    "trees": 95,
+    "rocks": 14
+  }
+}

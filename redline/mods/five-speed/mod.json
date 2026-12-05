@@ -1,0 +1,12 @@
+{
+  "id": "five-speed",
+  "name": "Five-Speed Gearbox",
+  "version": "1.0.0",
+  "description": "Example rules-only mod. Adds a 5th gear (play 5 cards), raises hand size to 8 and starts everyone with 1 more Smoke.",
+  "rules": {
+    "handSize": 8,
+    "engineSmoke": 7,
+    "gears": { "5": { "cards": 5, "cool": 0 } },
+    "overspeedFail": { "shakenCards": { "5": 3 } }
+  }
+}
