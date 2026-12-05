@@ -22,28 +22,49 @@ npm install
 npm start
 ```
 
-Open http://localhost:3000. Create a room and send your friends the invite link.
+Open http://localhost:3000. Create a room and send your friends the invite link. See below for how friends far away can join.
 
 Set `PORT=8080 npm start` to use another port. Run `npm test` to simulate a few hundred bot races (a good check after modding).
 
 ## Playing with friends over the internet
 
-The server has to be reachable by everyone. Pick one of these:
+The server has to be reachable by everyone. Your friends never install anything: they just open a link.
 
-**A. Host from your own computer, with a tunnel (quickest, free)**
+**A. Automatic: host from your own computer (no outside service)**
 
-1. `npm start`
-2. In another terminal, run one of these:
-   * Cloudflare Tunnel: `cloudflared tunnel --url http://localhost:3000`. You need [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/) and no account.
-   * ngrok: `ngrok http 3000`
-   * Or put everyone on [Tailscale](https://tailscale.com) and use your Tailscale IP.
-3. Send friends the https URL it prints. The game uses WebSockets, and all three of these support them.
+`npm start` asks your home router to open the game to the internet (using UPnP, which most home routers have switched on). If it works, the window shows:
 
-Your computer has to stay on while you play.
+```
+✅ Friends can join at:
+   http://203.0.113.45:3000
+```
 
-**B. Deploy to a free or cheap host (always on)**
+Send friends that link, or use **Copy invite link** in the lobby, which uses the same address. Keep the window open while you play. Press **Ctrl+C** to stop: the port on your router closes again.
 
-It's a plain Node app with one dependency, so any Node host works: Render, Railway or Fly.io, for example. Set the start command to `npm start`. The host provides `PORT` automatically. Rooms live in memory, so a restart ends any race in progress.
+If it says it couldn't open the game to the internet, it tells you why:
+* *No router answered / the router refused:* turn on **UPnP** in your router's settings, or forward TCP port 3000 to your computer by hand (router settings, "Port Forwarding").
+* *Not reachable from the internet:* your internet provider shares one address between customers, so nobody can connect to your home directly. Use option B or C.
+* *Port already used by another device:* start on another port, e.g. `set PORT=3001 && npm start` in Windows Command Prompt.
+
+On Windows, allow Node.js through the firewall when Windows asks. If you missed the popup, run this once in Command Prompt as Administrator:
+
+```
+netsh advfirewall firewall add rule name="Redline" dir=in action=allow protocol=TCP localport=3000
+```
+
+To test, open the link on your phone with Wi-Fi turned off. Your public address can change now and then, so send the link from each game night's window.
+
+`npm run local` starts without opening anything on your router (just this computer and your home Wi-Fi).
+
+**B. Tunnel (if your router can't do A)**
+
+1. `npm run local`
+2. In another terminal: `cloudflared tunnel --url http://localhost:3000` ([cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/), no account), or `ngrok http 3000`.
+3. Send friends the https URL it prints.
+
+**C. Deploy to a host (always on)**
+
+It's a plain Node app with one dependency, so any Node host works: Render, Railway or Fly.io, for example. Set the start command to `npm run local`. The host provides `PORT` automatically. Rooms live in memory, so a restart ends any race in progress.
 
 ## How to play (quick version)
 

@@ -362,7 +362,15 @@ $('#btn-show-rules').onclick = () => {
   pre.textContent = JSON.stringify(S.room?.catalog?.defaults || {}, null, 2) + '\n\n(Lobby overrides are applied on top of this when the race starts.)';
 };
 $('#btn-copy').onclick = async () => {
-  const link = `${location.origin}${location.pathname}?room=${S.room.code}`;
+  // If you're playing on localhost / home Wi-Fi, invite friends with the public address.
+  let origin = location.origin;
+  if (!OFFLINE && /^(localhost|127\.|\[::1\]|192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(location.hostname)) {
+    try {
+      const info = await (await fetch('api/info')).json();
+      if (info.publicUrl) origin = info.publicUrl;
+    } catch {}
+  }
+  const link = `${origin}${location.pathname}?room=${S.room.code}`;
   try {
     await navigator.clipboard.writeText(link);
     toast('Invite link copied!');

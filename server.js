@@ -1,5 +1,7 @@
 // Redline server: serves the web client and runs rooms over WebSockets.
-//   npm start            → http://localhost:3000
+//   npm start            → http://localhost:3000, and opens the port on your
+//                          router (UPnP) so friends can join over the internet
+//   npm run local        → same, but only on this computer / home network
 //   PORT=8080 npm start  → custom port
 
 import http from 'node:http';
@@ -13,6 +15,7 @@ import { Game } from './engine/game.js';
 import { GameError } from './engine/util.js';
 import { quickToOverrides } from './public/shared/settings-schema.js';
 import { deepMerge } from './engine/util.js';
+import { openPort } from './net/upnp.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, 'public');
@@ -43,6 +46,9 @@ const server = http.createServer(async (req, res) => {
       const mods = await scanMods(MODS_DIR);
       const maps = mods.flatMap((m) => m.maps.map((mp) => ({ ...mp, mod: m.id })));
       return send(res, 200, JSON.stringify(maps), MIME['.json']);
+    }
+    if (url.pathname === '/api/info') {
+      return send(res, 200, JSON.stringify({ publicUrl: upnp?.url || null }), MIME['.json']);
     }
     if (url.pathname === '/api/mods') {
       const mods = await scanMods(MODS_DIR);
@@ -430,6 +436,42 @@ setInterval(() => {
   }
 }, 250);
 
-server.listen(PORT, () => {
+const UPNP = !process.argv.includes('--no-upnp') && process.env.REDLINE_UPNP !== '0';
+let upnp = null;
+
+server.listen(PORT, async () => {
   console.log(`🏁 Redline running at http://localhost:${PORT}`);
+  if (!UPNP) {
+    console.log('   Online play is off (local mode). Friends on your home Wi-Fi can still join.');
+    return;
+  }
+  console.log('   Asking your router to open the game to the internet…');
+  const r = await openPort(PORT, { description: `Redline ${PORT}`, log: (m) => console.log(`   ${m}`) });
+  if (r.ok) {
+    upnp = r;
+    console.log('');
+    console.log('   ✅ Friends can join at:');
+    console.log(`      ${r.url}`);
+    console.log('');
+    console.log('   Send them that link. Keep this window open while you play.');
+    console.log('   Press Ctrl+C to stop the game and close the port again.');
+    if (process.platform === 'win32') console.log('   (If friends cannot connect, allow Node.js through Windows Firewall: see README.)');
+  } else {
+    console.log(`   ⚠ Could not open the game to the internet: ${r.reason}`);
+    console.log(`     ${r.hint}`);
+    console.log('     The game still works on this computer and your home Wi-Fi.');
+  }
 });
+
+// Close the router port again when the server stops (Ctrl+C or closing the window).
+let stopping = false;
+async function shutdown() {
+  if (stopping) return;
+  stopping = true;
+  if (upnp) {
+    console.log('Closing the port on your router…');
+    await Promise.race([upnp.close(), new Promise((r) => setTimeout(r, 2500))]);
+  }
+  process.exit(0);
+}
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK']) process.on(sig, shutdown);

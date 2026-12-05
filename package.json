@@ -6,7 +6,8 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "test": "node test/sim.js"
+    "local": "node server.js --no-upnp",
+    "test": "node test/sim.js && node test/upnp.js"
   },
   "engines": { "node": ">=18" },
   "dependencies": {
