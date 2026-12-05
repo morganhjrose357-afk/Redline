@@ -11,12 +11,16 @@ export function validateMap(m) {
   m.id ||= 'custom';
   m.name ||= 'Custom Track';
   m.lanes ??= 2;
+  m.type ??= 'loop';
+  if (m.type === 'sprint') m.laps = 1;
   m.laps ??= 2;
   m.width ??= 46;
   m.corners ??= [];
   m.size ??= [1000, 650];
   if (!Number.isInteger(m.spaces) || m.spaces < 8) errs.push('"spaces" must be a whole number ≥ 8');
-  if (!Array.isArray(m.path) || m.path.length < 3) errs.push('"path" needs at least 3 [x, y] points');
+  if (m.type !== 'loop' && m.type !== 'sprint') errs.push('"type" must be "loop" or "sprint"');
+  const minPts = m.type === 'sprint' ? 2 : 3;
+  if (!Array.isArray(m.path) || m.path.length < minPts) errs.push(`"path" needs at least ${minPts} [x, y] points`);
   else if (m.path.some((p) => !Array.isArray(p) || p.length < 2 || p.some((n) => typeof n !== 'number'))) errs.push('"path" points must be [x, y] numbers');
   if (!Number.isInteger(m.lanes) || m.lanes < 1 || m.lanes > 4) errs.push('"lanes" must be 1–4');
   if (!Number.isInteger(m.laps) || m.laps < 1) errs.push('"laps" must be ≥ 1');

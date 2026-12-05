@@ -68,14 +68,19 @@ It's a plain Node app with one dependency, so any Node host works: Render, Railw
 
 ## How to play (quick version)
 
-1. **Plan.** Everyone does this at the same time, in secret. Click a gear in the gearbox: gear 1 plays 1 card, gear 4 plays 4. Shifting one gear is free; jumping two costs 1 Smoke. Then drag your cards into the play zone. They lock in automatically (the host can change this).
-2. **Move.** Cars go leader first. Your speed is the sum of your cards. The last-place car (the last two with 5+ players) is the **Underdog** and gets +1 speed and +1 cooling.
-3. **React** on your turn:
-   * **Boost:** pay 1 Smoke, flip cards until a Throttle, add its value.
-   * **Cool:** low gears let you put Smoke from your hand back into your engine (gear 1: 3 cards, gear 2: 1). Drag Smoke onto the grey Smoke pile.
-   * **Draft:** if you ended next to or right behind a car, slide 2 more spaces.
-   * **Discard** cards you don't want by dragging them to the red discard pile, then refill to 7.
-4. **Corners.** Pay 1 Smoke for every point you were over a corner's limit. If you can't pay, you spin out: back before the corner, down to gear 1, with Wobble cards in your hand.
+1. **Plan.** Everyone does this at the same time, in secret. Click a gear in the gearbox: gear 1 plays 1 card, gear 4 plays 4. Shifting one gear is free; jumping two costs 1 Smoke. Drag your cards into the play zone and press **Confirm** (the host can make it lock automatically instead). Click a card without dragging to preview where it takes you.
+
+Then cars take their turns, leader first. A turn runs through these steps in order, shown in the purple bar at the top. Steps you have a choice in end with **End step**; the rest happen by themselves, and steps with nothing to do are skipped.
+
+2. **Move** *(automatic)*. Your speed is the sum of your cards.
+3. **Last-place bonus.** The last car (last two with 5+ players) may take +1 speed and +1 cooling. Turn it off if the extra space would cost you at a corner. (The host can make it automatic.)
+4. **Cool · Boost · Cards**, in any order:
+   * **Boost:** pay 1 Smoke straight away, flip cards until a Throttle, add its value.
+   * **Cool:** low gears let you put Smoke from your hand back into your engine (gear 1: 3 cards, gear 2: 1). Drag Smoke onto the grey Smoke pile; drag it back out if you change your mind.
+5. **Draft.** If you ended next to or right behind a car, turn drafting on to slide 2 more spaces.
+6. **Corner check** *(automatic)*. Every point over a corner's limit costs 1 Smoke. If your engine can't cover it, you spin out: back before the corner, down to gear 1, with Wobble cards coming at the draw.
+7. **Discard.** All Smoke you owe this turn (corners, gear jumps) is paid now, and your played cards go to the discard pile. Drag any other cards you don't want onto the discard pile.
+8. **Draw** *(automatic)*. Spin-out Wobbles arrive and your hand refills to 7. New cards only arrive here, at the very end of your turn.
 
 The starting deck has Throttle 1–5, **Lift & Coast** (cool +1), **Late Brake** (counts 2 slower for corners) and **Wobble** (flip for a random Throttle). The lobby can change every number in this section.
 

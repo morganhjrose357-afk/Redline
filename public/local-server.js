@@ -194,8 +194,14 @@ export class LocalSocket {
       case 'boost':
         need().boost('you');
         break;
-      case 'endTurn':
-        need().endTurn('you', { cool: msg.cool, draft: !!msg.draft, discard: msg.discard });
+      case 'cool':
+        need().cool('you', msg.uid);
+        break;
+      case 'uncool':
+        need().uncool('you', msg.uid);
+        break;
+      case 'endStep':
+        need().endStep('you', { underdog: !!msg.underdog, draft: !!msg.draft, discard: msg.discard });
         break;
       case 'autopilot': {
         const p = need().player('you');
@@ -217,15 +223,15 @@ export class LocalSocket {
     for (const { pid, kind } of game.needsInput()) {
       if (game.phase === 'finished') break;
       const p = game.player(pid);
-      const since = kind === 'plan' ? game.phaseStartedAt : game.turn?.startedAt ?? now;
+      const since = kind === 'plan' ? game.phaseStartedAt : game.turn?.stageAt ?? game.turn?.startedAt ?? now;
       let reason = null;
       if (p.bot) {
-        if (now - since < (kind === 'plan' ? 500 : 1700)) continue;
+        if (now - since < (kind === 'plan' ? 500 : 900)) continue;
         reason = '';
       } else if (game.deadline && now >= game.deadline) reason = 'out of time';
       if (reason === null) continue;
       try {
-        game.autoPlay(pid, reason || undefined);
+        game.autoPlay(pid, reason || undefined, { oneStep: p.bot });
       } catch (e) {
         console.error(e);
       }

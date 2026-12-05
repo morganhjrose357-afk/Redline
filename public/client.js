@@ -64,6 +64,7 @@ async function connect() {
     ws.onmessage = (e) => onMessage(JSON.parse(e.data));
     return;
   }
+  $('#conn').classList.remove('hidden');
   ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`);
   ws.onopen = () => {
     $('#conn').classList.add('hidden');
@@ -83,7 +84,9 @@ async function connect() {
 }
 
 function send(msg) {
-  if (ws?.readyState === 1) ws.send(JSON.stringify(msg));
+  if (ws?.readyState === 1) return ws.send(JSON.stringify(msg));
+  if (OFFLINE) return;
+  toast(ws?.readyState === 0 ? 'Still connecting to the game server… try again in a moment.' : "Can't reach the game server. Check that the Redline window (npm start) is still open, then reload this page.");
 }
 
 function onMessage(msg) {
@@ -130,6 +133,7 @@ function show(id) {
 function render() {
   if (!S.room) {
     show('home');
+    renderLastRace();
     $('#results').classList.add('hidden');
     return;
   }
@@ -277,7 +281,7 @@ function renderLobby() {
   // Catalog: maps + mods
   const cat = r.catalog || { maps: [], mods: [] };
   const mapSel = $('#set-map');
-  const mapOpts = cat.maps.map((m) => `<option value="${esc(m.id)}">${esc(m.name)} — ${m.spaces} spaces, ${m.laps} laps${m.mod !== 'core' ? ` (${esc(m.mod)})` : ''}</option>`).join('');
+  const mapOpts = cat.maps.map((m) => `<option value="${esc(m.id)}">${esc(m.name)} — ${m.spaces} spaces, ${m.type === 'sprint' ? 'sprint' : `${m.laps} laps`}${m.mod !== 'core' ? ` (${esc(m.mod)})` : ''}</option>`).join('');
   if (mapSel.dataset.opts !== mapOpts) {
     mapSel.innerHTML = mapOpts;
     mapSel.dataset.opts = mapOpts;
@@ -458,6 +462,10 @@ function cornersCrossed(g, from, to) {
   const out = [];
   if (to <= from) return out;
   g.map.corners.forEach((c, i) => {
+    if (g.sprint) {
+      if (from < c.space && c.space <= to) out.push({ i, boundary: c.space, limit: g.cornerLimits[i] });
+      return;
+    }
     let b = c.space + Math.ceil((from + 1 - c.space) / g.N) * g.N;
     for (; b <= to; b += g.N) out.push({ i, boundary: b, limit: g.cornerLimits[i] });
   });
@@ -510,7 +518,7 @@ function renderRace() {
   $('#race-status').innerHTML =
     g.phase === 'finished'
       ? 'Race over'
-      : `Round ${g.round} · ${g.phase === 'plan' ? 'Planning' : `<span style="color:${esc(active?.color)}">${esc(active?.name)}</span>'s turn`} · Leader lap ${leader ? leader.lap : 1}/${g.laps}`;
+      : `Round ${g.round} · ${g.phase === 'plan' ? 'Planning' : `<span style="color:${esc(active?.color)}">${esc(active?.name)}</span>'s turn`} · ${g.sprint ? 'Sprint' : `Leader lap ${leader ? leader.lap : 1}/${g.laps}`}`;
   $('#notices').innerHTML = g.notices.map((n) => `<span class="notice">${esc(n)}</span>`).join('');
   $('#autopilot').checked = !!me?.bot;
   $('#autopilot').parentElement.classList.toggle('hidden', !me || me.finished || me.retired || g.phase === 'finished');
@@ -567,95 +575,79 @@ const STEPS = [
   ['draw', 'Draw'],
 ];
 const STEP_MS = 320;
-const tracker = { key: '', prevTurn: null, queue: [], timer: null };
+const tracker = { key: '', prevTurn: null, seen: 0, queue: [], timer: null };
 
 const cardName = (g, id) => g.cards[id]?.name || id;
 
-function mkFrame(who, color, activeId, details = {}, skips = [], ms = 0) {
-  const ai = STEPS.findIndex(([id]) => id === activeId);
+/**
+ * One picture of the tracker. `done` = finished steps [{id, d, skipped}],
+ * `active` = the step happening now, `details` = text under steps.
+ */
+function mkFrame(who, color, done = [], active = null, details = {}, ms = 0) {
+  const byStep = Object.fromEntries(done.map((e) => [e.id, e]));
+  const started = active || done.length;
   return {
     who,
     color,
     ms,
-    steps: STEPS.map(([id, label], i) => ({
-      id,
-      label,
-      state: skips.includes(id) ? 'skip' : ai < 0 ? '' : i < ai ? 'done' : i === ai ? 'active' : '',
-      d: details[id] || '',
-    })),
+    steps: STEPS.map(([id, label]) => {
+      const e = byStep[id];
+      let state = '';
+      if (id === 'plan' && started && active !== 'plan') state = 'done';
+      else if (e) state = e.skipped ? 'skip' : 'done';
+      if (id === active) state = 'active';
+      return { id, label, state, d: details[id] ?? e?.d ?? '' };
+    }),
   };
 }
 
 function reactDetail(g, flipped = [], boostCards = [], boostSpeed, coolText) {
   const bits = [];
   if (flipped.length) bits.push(`flipped ${flipped.map((id) => cardName(g, id)).join(', ')}`);
-  if (boostCards.length || boostSpeed) bits.push(`boost +${boostSpeed}${boostCards.length ? ` (${boostCards.map((id) => cardName(g, id)).join(', ')})` : ''}`);
+  if (boostCards.length || boostSpeed) bits.push(`boost +${boostSpeed}`);
   if (coolText) bits.push(coolText);
   return bits.join(' · ') || '—';
 }
 
 function cornerDetail(corners = []) {
   if (!corners.length) return 'no corners';
-  return corners.map((c) => (c.failed ? '💥 spin-out' : c.cost ? `−${c.cost}♨` : `✓ ${c.limit}`)).join(' ');
+  return corners.map((c) => (c.failed ? '💥 spin-out' : c.cost ? `${c.cost}♨ owed` : `✓ ${c.limit}`)).join(' ');
+}
+
+function liveDetails(g, t) {
+  const d = { plan: `gear ${t.gear}` };
+  if (t.stage === 'underdog') d.underdog = 'take it?';
+  if (t.stage === 'react') d.react = reactDetail(g, t.flipped, t.boostCards, t.boostSpeed, `cool ${t.cooled.length}/${t.cool}`);
+  if (t.stage === 'draft') d.draft = `+${t.draftDistance}?`;
+  if (t.stage === 'discard') d.discard = t.paid ? `paid ${t.paid}♨` : 'choose';
+  for (const e of t.trail) if (e.id === 'corners') d.corners = cornerDetail(t.corners);
+  return d;
 }
 
 function liveFrame(g) {
-  if (g.phase === 'finished') return mkFrame('Race over', null, null);
+  if (g.phase === 'finished') return mkFrame('Race over');
   if (g.phase === 'plan') {
     const run = g.players.filter((p) => !p.finished && !p.retired);
     const ready = run.filter((p) => p.planned || p.skipping).length;
     const left = g.graceUntil ? Math.max(0, Math.ceil((g.graceUntil - (Date.now() + S.offset)) / 1000)) : null;
-    return mkFrame(`Round ${g.round}`, null, 'plan', { plan: left != null ? `all ready · go in ${left}s` : `${ready}/${run.length} ready` });
+    return mkFrame(`Round ${g.round}`, null, [], 'plan', { plan: left != null ? `all ready · go in ${left}s` : `${ready}/${run.length} ready` });
   }
   const t = g.turn;
-  if (!t) return mkFrame(`Round ${g.round}`, null, null);
+  if (!t) return mkFrame(`Round ${g.round}`);
   const p = byId(g, t.pid);
-  return mkFrame(
-    p.name,
-    p.color,
-    'react',
-    {
-      plan: `gear ${t.gear}`,
-      move: `speed ${t.cardSpeed}`,
-      underdog: t.bonusMove ? `+${t.bonusMove} speed` : '—',
-      react: reactDetail(g, t.flipped, t.boostCards, t.boostSpeed, `cool up to ${t.cool}`),
-      draft: t.canDraft ? `can draft +${t.draftDistance}` : 'no car to draft',
-    },
-    t.bonusMove ? [] : ['underdog'],
-  );
+  return mkFrame(p.name, p.color, t.trail, t.stage, liveDetails(g, t));
 }
 
-/** Steps that happen instantly at the end of a turn, replayed one by one. */
-function outroFrames(g, p) {
-  const l = p.last;
-  const d = {
-    plan: `gear ${l.gear}`,
-    move: `speed ${l.cardSpeed}`,
-    underdog: l.bonusMove ? `+${l.bonusMove} speed` : '—',
-    react: reactDetail(g, l.flipped, l.boostCards, l.boostSpeed, l.cooled ? `cooled ${l.cooled}` : ''),
-    draft: l.drafted ? `+${l.draftMoved}` : 'no draft',
-    corners: cornerDetail(l.corners),
-    discard: l.discarded ? `${l.discarded} card${l.discarded > 1 ? 's' : ''}` : 'none',
-    draw: `drew ${l.drew}`,
-  };
-  const skips = l.bonusMove ? [] : ['underdog'];
-  return ['draft', 'corners', 'discard', 'draw'].map((s) => mkFrame(p.name, p.color, s, d, skips, s === 'corners' ? STEP_MS * 2 : STEP_MS));
-}
-
-function introFrames(g) {
-  const t = g.turn;
-  const p = byId(g, t.pid);
-  const d = { plan: `gear ${t.gear}`, move: `speed ${t.cardSpeed}`, underdog: t.bonusMove ? `+${t.bonusMove} speed` : '—' };
-  const skips = t.bonusMove ? [] : ['underdog'];
-  const frames = [mkFrame(p.name, p.color, 'move', d, skips, STEP_MS)];
-  if (t.bonusMove) frames.push(mkFrame(p.name, p.color, 'underdog', d, [], STEP_MS));
-  return frames;
-}
-
-function drawTracker(f) {
-  $('#tracker').innerHTML =
-    `<div class="who">${f.color ? `<span class="dot" style="background:${esc(f.color)}"></span>` : ''}${esc(f.who)}</div>` +
-    f.steps.map((s) => `<div class="step ${s.state}"><div class="t">${esc(s.label)}</div><div class="d">${esc(s.d)}</div></div>`).join('');
+/** Frames that replay steps that finished since we last looked (auto steps happen instantly). */
+function replayFrames(p, trail, from, extra = {}) {
+  const out = [];
+  for (let k = from; k < trail.length; k++) {
+    const e = trail[k];
+    if (e.skipped) continue;
+    const d = { plan: extra.plan, [e.id]: e.id === 'corners' && extra.corners ? cornerDetail(extra.corners) : e.d };
+    out.push(mkFrame(p.name, p.color, trail.slice(0, k), e.id, d, e.id === 'corners' ? STEP_MS * 2 : STEP_MS));
+  }
+  return out;
 }
 
 function playTracker() {
@@ -672,16 +664,41 @@ function playTracker() {
 
 function updateTracker(g) {
   const key = g.turn ? `${g.round}|${g.turn.pid}` : `${g.round}|${g.phase}`;
+  const frames = [];
   if (key !== tracker.key) {
-    const frames = [];
+    // Finish replaying the previous turn from its summary.
     const prev = tracker.prevTurn && byId(g, tracker.prevTurn.pid);
-    if (prev?.last && prev.last.round === tracker.prevTurn.round && !prev.last.skipped) frames.push(...outroFrames(g, prev));
-    if (g.turn) frames.push(...introFrames(g));
+    if (prev?.last && prev.last.round === tracker.prevTurn.round && prev.last.trail) {
+      frames.push(...replayFrames(prev, prev.last.trail, tracker.seen, { plan: `gear ${prev.last.gear}`, corners: prev.last.corners }));
+    }
     tracker.key = key;
     tracker.prevTurn = g.turn ? { pid: g.turn.pid, round: g.round } : null;
-    tracker.queue = frames; // newer news replaces any half-played replay
-    playTracker();
+    tracker.seen = 0;
+  }
+  if (g.turn) {
+    const p = byId(g, g.turn.pid);
+    frames.push(...replayFrames(p, g.turn.trail, tracker.seen, { plan: `gear ${g.turn.gear}`, corners: g.turn.corners }));
+    tracker.seen = g.turn.trail.length;
+  }
+  if (g.turn?.pid === S.you) {
+    // Your own step: show it straight away.
+    tracker.queue = [];
+    frames.length = 0;
+  }
+  if (frames.length) {
+    tracker.queue.push(...frames);
+    if (tracker.queue.length > 14) tracker.queue.splice(0, tracker.queue.length - 14);
+    if (!tracker.timer) playTracker();
   } else if (!tracker.timer) drawTracker(liveFrame(g));
+}
+
+function drawTracker(f) {
+  $('#tracker').innerHTML =
+    `<div class="who">${f.color ? `<span class="dot" style="background:${esc(f.color)}"></span>` : ''}${esc(f.who)}</div>` +
+    f.steps.map((s) => `<div class="step ${s.state}"><div class="t">${esc(s.label)}</div><div class="d">${esc(s.d)}</div></div>`).join('');
+  const tr = $('#tracker');
+  const act = $('.step.active', tr);
+  if (act && tr.scrollWidth > tr.clientWidth) tr.scrollLeft = act.offsetLeft - tr.clientWidth / 2 + act.offsetWidth / 2;
 }
 
 // ───────────────────────────── drag & drop ─────────────────────────────
@@ -786,13 +803,13 @@ function renderPiles(g, me, opts = {}) {
   $('#smokepile').innerHTML = `<div class="lbl">Smoke</div>
     <div class="stack">${stack(Array(Math.min(3, me.engine)).fill(smokeId))}<span class="count">${me.engine}</span></div>
     <div class="sub">in your engine<br>${inCards} clogging your cards</div>
-    ${opts.react ? `<div class="sub"><b>${opts.cool.length}/${opts.coolCap}</b> cooling ${opts.coolCap ? '— drop Smoke here' : ''}</div>${pending(opts.cool, 'cool')}` : ''}`;
+    ${opts.cool ? `<div class="sub"><b>${opts.cool.length}/${opts.coolCap}</b> cooled ${opts.coolCap ? '— drop Smoke here' : ''}</div>${pending(opts.cool, 'cool')}` : ''}`;
 
   const top = g.me.discardTop || [];
   $('#discardpile').innerHTML = `<div class="lbl">Discard</div>
     <div class="stack">${stack(top.slice(-3))}<span class="count">${g.me.discardCount}</span></div>
     <div class="sub">deck: ${g.me.deckCount} cards</div>
-    ${opts.react ? `<div class="sub">${opts.discard.length ? `<b>${opts.discard.length}</b> to discard` : 'drop cards to discard'}</div>${pending(opts.discard, 'discard')}` : ''}`;
+    ${opts.discard ? `<div class="sub">${opts.discard.length ? `<b>${opts.discard.length}</b> to discard` : 'drop cards to discard'}</div>${pending(opts.discard, 'discard')}` : ''}`;
 }
 
 function zoneHtml(head, right, cards, emptySlots = 0, extra = '') {
@@ -815,7 +832,7 @@ function turnZone(g) {
   const t = g.turn;
   if (!t) return zoneHtml('Play zone', '', [], 0);
   const p = byId(g, t.pid);
-  return zoneHtml(`<span style="color:${esc(p.color)}">${esc(p.name)}</span> · gear ${t.gear} · ${playedLabel(t)}`, `speed ${t.speed}`, turnCards(g, t));
+  return zoneHtml(`${esc(p.name)}'s cards · gear ${t.gear} · ${playedLabel(t)}`, `speed ${t.speed}`, turnCards(g, t));
 }
 
 function turnSummary(g) {
@@ -835,6 +852,13 @@ function renderDock(g, me) {
   const hand = $('#hand');
   const zone = $('#playzone');
   zone.className = '';
+  zone.style.removeProperty('--pc');
+  // Someone else's turn: their cards, in their colour, kept apart from your hand.
+  const watching = g.turn && g.turn.pid !== S.you && g.phase === 'resolve';
+  if (watching) {
+    zone.className = 'theirs';
+    zone.style.setProperty('--pc', byId(g, g.turn.pid).color);
+  }
   const showSide = (on) => {
     $('#gearbox').classList.toggle('hidden', !on);
     $('#piles').classList.toggle('hidden', !on);
@@ -863,7 +887,7 @@ function renderDock(g, me) {
     return;
   }
   if (g.phase === 'plan') return renderPlan(g, me, myHand);
-  if (g.turn?.pid === S.you) return renderReact(g, me, myHand);
+  if (g.turn?.pid === S.you) return renderTurn(g, me, myHand);
 
   renderGearbox(g, me);
   renderPiles(g, me);
@@ -1027,88 +1051,297 @@ function renderPlan(g, me, myHand) {
 }
 
 // ── REACT ──
-function renderReact(g, me, myHand) {
+const STEP_HELP = {
+  underdog: 'You are in last place: take the bonus, or turn it off if it would push you too fast into a corner.',
+  react: 'Boost, cool Smoke and use cards, in any order.',
+  draft: 'A car is right ahead: slipstream behind it for free spaces.',
+  discard: 'Smoke for this turn has been paid. Drag cards you don\'t want onto the discard pile.',
+};
+
+function cornerText(c) {
+  if (!c?.each?.length) return 'no corners';
+  return c.each.map((x) => `<span class="${x.cost ? 'cost' : ''}">limit ${x.limit}${x.cost ? ` → ${x.cost}♨` : ' ✓'}</span>`).join(' ');
+}
+
+/** Your own turn, one step at a time. */
+function renderTurn(g, me, myHand) {
   const t = g.turn;
   const r = g.rules;
-  const canBoost = r.boost.enabled && t.boosts < r.boost.maxPerTurn && me.engine >= r.boost.smokeCost;
-  for (const u of [...local.cool]) if (!myHand.some((c) => c.uid === u)) local.cool.delete(u);
-  for (const u of [...local.discard]) if (!myHand.some((c) => c.uid === u)) local.discard.delete(u);
-  if (!t.canDraft) local.draft = false;
-
+  const st = t.stage;
   const pv = t.preview || {};
-  const chosen = local.draft && pv.draft ? pv.draft : pv.stay || { total: 0, each: [] };
-  const engineAfterCool = me.engine + local.cool.size;
-  const bad = chosen.total > engineAfterCool;
-  const cornerTxt = chosen.each?.length
-    ? chosen.each.map((c) => `<span class="${c.cost ? 'cost' : ''}">limit ${c.limit}${c.cost ? ` → −${c.cost}♨` : ' ✓'}</span>`).join(' ')
-    : 'none';
+  if (local.stepKey !== `${local.turnKey}|${st}`) {
+    local.stepKey = `${local.turnKey}|${st}`;
+    local.bonus = true;
+    local.draft = !!t.canDraft;
+    local.discard = new Set();
+  }
+  for (const u of [...local.discard]) if (!myHand.some((c) => c.uid === u)) local.discard.delete(u);
+
   const parts = [`${t.cardSpeed} cards`];
   if (t.bonusMove) parts.push(`+${t.bonusMove} last-place`);
   if (t.boostSpeed) parts.push(`+${t.boostSpeed} boost`);
-
+  let speed = t.speed;
+  let corners = pv.stay;
+  let choice = '';
+  let proj = null;
+  if (st === 'underdog') {
+    if (local.bonus) {
+      speed += r.underdog.bonusMove;
+      corners = pv.bonus || pv.stay;
+      proj = [pv.bonusTo - me.pos, `+${r.underdog.bonusMove}`];
+    }
+    choice = `<button id="btn-bonus" class="chip toggle ${local.bonus ? 'on' : ''}">${local.bonus ? '✔ Bonus on' : 'Bonus off'} · +${r.underdog.bonusMove} speed, +${r.underdog.bonusCool} cool</button>`;
+  } else if (st === 'react') {
+    const canBoost = r.boost.enabled && t.boosts < r.boost.maxPerTurn && t.available >= r.boost.smokeCost;
+    choice = `<button id="btn-boost" ${canBoost ? '' : 'disabled'} title="Pay ${r.boost.smokeCost} Smoke now, flip until a Throttle and add it">🔥 Boost (${r.boost.smokeCost}♨ now)</button>
+      <span class="chip">cool ${t.cooled.length}/${t.cool}${t.cool ? ' · drag Smoke to the grey pile' : ''}</span>`;
+  } else if (st === 'draft') {
+    if (local.draft) {
+      corners = pv.draft || pv.stay;
+      proj = [pv.draftTo - me.pos, `draft +${pv.draftTo - me.pos}`];
+    }
+    choice = `<button id="btn-draft" class="chip toggle ${local.draft ? 'on' : ''}">${local.draft ? '✔ Drafting' : 'No draft'} · +${t.draftDistance}</button>`;
+  } else if (st === 'discard') {
+    corners = null;
+    choice = `<span class="chip">${t.paid ? `paid ${t.paid}♨ Smoke` : 'no Smoke to pay'}</span>`;
+  }
+  const owe = corners ? corners.total + (t.owed || 0) : t.owed || 0;
+  const bad = corners && corners.total > t.available;
+  const cornerBit =
+    st === 'discard'
+      ? ''
+      : `<span class="proj">Corners: ${cornerText(corners)} ${bad ? '<span class="warn">— you will SPIN OUT</span>' : owe ? `· ${owe}♨ to pay at discard (engine ${me.engine})` : ''}</span>`;
   $('#action').innerHTML = `
-    <span class="big">Your turn</span>
-    <span class="proj">Speed <b>${t.speed}</b> (${parts.join(', ')}) · corner speed <b>${t.cornerSpeed}</b></span>
-    <button id="btn-boost" ${canBoost ? '' : 'disabled'} title="Pay ${r.boost.smokeCost} Smoke, flip until a Throttle and add it">🔥 Boost (−${r.boost.smokeCost}♨)</button>
-    ${t.canDraft ? `<button id="btn-draft" class="chip ${local.draft ? 'on' : ''}">${local.draft ? '✔ Drafting' : 'Draft'} +${t.draftDistance}</button>` : '<span class="chip">no draft</span>'}
-    <span class="proj">Corners: ${cornerTxt} ${bad ? '<span class="warn">— you will SPIN OUT</span>' : chosen.total ? `· engine ${engineAfterCool} → ${engineAfterCool - chosen.total}` : ''}</span>
-    <button id="btn-end" class="primary">End turn</button>`;
+    <span class="big step-name">${esc(STEPS.find(([id]) => id === st)?.[1] || st)}</span>
+    <span class="proj">Speed <b>${speed}</b> (${parts.join(', ')}${st === 'underdog' && local.bonus ? ` +${r.underdog.bonusMove} last-place` : ''})</span>
+    ${choice}
+    ${cornerBit}
+    <span class="msg hint">${esc(STEP_HELP[st] || '')}</span>
+    <button id="btn-end" class="primary">End step ›</button>`;
 
-  drawProjection(me.pos, local.draft ? pv.draftTo - me.pos : null, local.draft ? 'draft' : '');
-  $('#btn-boost').onclick = () => send({ t: 'boost' });
-  if ($('#btn-draft'))
-    $('#btn-draft').onclick = () => {
-      local.draft = !local.draft;
-      renderRace();
-    };
-  $('#btn-end').onclick = () => send({ t: 'endTurn', cool: [...local.cool], draft: local.draft, discard: [...local.discard] });
+  drawProjection(me.pos, proj ? proj[0] : null, proj ? proj[1] : '');
+  if ($('#btn-bonus')) $('#btn-bonus').onclick = () => ((local.bonus = !local.bonus), renderRace());
+  if ($('#btn-draft')) $('#btn-draft').onclick = () => ((local.draft = !local.draft), renderRace());
+  if ($('#btn-boost')) $('#btn-boost').onclick = () => send({ t: 'boost' });
+  $('#btn-end').onclick = () => send({ t: 'endStep', underdog: local.bonus, draft: local.draft, discard: [...local.discard] });
 
   renderGearbox(g, me);
   const cardOf = (uid) => myHand.find((c) => c.uid === uid);
-  renderPiles(g, me, { react: true, cool: [...local.cool].map(cardOf), coolCap: t.cool, discard: [...local.discard].map(cardOf) });
+  renderPiles(g, me, {
+    cool: st === 'react' ? t.cooled : null,
+    coolCap: t.cool,
+    discard: st === 'discard' ? [...local.discard].map(cardOf) : null,
+  });
 
-  const zone = $('#playzone');
-  zone.innerHTML = zoneHtml(`Gear ${t.gear} · ${playedLabel(t)}`, `speed ${t.speed}`, turnCards(g, t));
+  $('#playzone').innerHTML =
+    st === 'discard'
+      ? zoneHtml(`Your cards · gear ${t.gear}`, `speed ${speed}`, [], 0, `<div class="pz-note">Played cards are now on your discard pile.</div>`)
+      : zoneHtml(`Your cards · gear ${t.gear} · ${playedLabel(t)}`, `speed ${speed}`, turnCards(g, t));
 
   $('#hand').innerHTML = myHand
-    .filter((c) => !local.cool.has(c.uid) && !local.discard.has(c.uid))
+    .filter((c) => !local.discard.has(c.uid))
     .map((c) => cardHtml(g, c, '', `data-uid="${c.uid}" data-drag="hand"`))
     .join('');
 
   dnd = {
     accepts(zoneName, d) {
-      if (d.from !== 'hand') return zoneName === 'hand';
-      const def = g.cards[cardOf(d.uid).id];
-      if (zoneName === 'cool') return !!def.coolable && local.cool.size < t.cool;
-      if (zoneName === 'discard') return def.discardable !== false && !def.coolable;
+      if (d.from === 'cool') return zoneName === 'hand' && st === 'react';
+      if (d.from === 'discard') return zoneName === 'hand';
+      const def = g.cards[cardOf(d.uid)?.id];
+      if (!def) return false;
+      if (zoneName === 'cool') return st === 'react' && !!def.coolable && t.cooled.length < t.cool;
+      if (zoneName === 'discard') return st === 'discard' && def.discardable !== false;
       return false;
     },
     why(zoneName, d) {
-      const def = g.cards[cardOf(d.uid).id];
+      const def = g.cards[cardOf(d.uid)?.id];
+      if (!def) return '';
       if (zoneName === 'cool') {
+        if (st !== 'react') return 'Cooling happens in the Cool · Boost · Cards step.';
         if (!def.coolable) return 'Only Smoke cards can be cooled.';
         return t.cool ? `You can only cool ${t.cool} this turn.` : 'No cooling in this gear. Lower gears cool more.';
       }
-      if (zoneName === 'discard') return def.coolable ? `${def.name} can't be discarded. Cool it instead.` : `${def.name} can't be discarded.`;
+      if (zoneName === 'discard') {
+        if (st !== 'discard') return 'Discarding happens in the Discard step.';
+        return def.coolable ? `${def.name} can't be discarded. Cool it instead.` : `${def.name} can't be discarded.`;
+      }
       return '';
     },
     drop(zoneName, d) {
-      local.cool.delete(d.uid);
+      if (zoneName === 'cool') return send({ t: 'cool', uid: d.uid });
+      if (d.from === 'cool') return send({ t: 'uncool', uid: d.uid });
       local.discard.delete(d.uid);
-      if (zoneName === 'cool') local.cool.add(d.uid);
       if (zoneName === 'discard') local.discard.add(d.uid);
       renderRace();
     },
   };
 }
 
+$('#btn-chat').onclick = () => $('#race .side').scrollIntoView({ behavior: 'smooth', block: 'start' });
 $('#autopilot').onchange = (e) => send({ t: 'autopilot', on: e.target.checked });
 $('#btn-abort').onclick = (e) => armConfirm(e.currentTarget, 'Click again to end', () => send({ t: 'toLobby' }));
 
+// ── LAST RACE REVIEW (home page) ──
+const REVIEW_KEY = 'redline-last-race';
+
+/** Save the finished race so the home page can show it. */
+function saveLastRace(g) {
+  if (!g.history) return;
+  const players = g.standings.map((id) => {
+    const p = byId(g, id);
+    return { id, name: p.name, color: p.color, place: p.place, retired: p.retired, classified: p.classified, lap: p.lap, stats: p.stats };
+  });
+  const data = { at: Date.now(), track: g.map.name, sprint: !!g.sprint, laps: g.laps, finishPos: g.laps * g.N, rounds: g.round, you: S.you, players, history: g.history };
+  try {
+    localStorage.setItem(REVIEW_KEY, JSON.stringify(data));
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+function loadLastRace() {
+  try {
+    return JSON.parse(localStorage.getItem(REVIEW_KEY) || 'null');
+  } catch {
+    return null;
+  }
+}
+
+/** Race position of every player at the end of each round. */
+function positionsByRound(r) {
+  const out = [];
+  const last = {};
+  const finishedAt = {};
+  for (const p of r.players) last[p.id] = -1e6;
+  for (let round = 1; round <= r.rounds; round++) {
+    for (const h of r.history) {
+      if (h.round !== round) continue;
+      last[h.pid] = h.pos;
+      if (h.pos >= r.finishPos && finishedAt[h.pid] == null) finishedAt[h.pid] = round;
+    }
+    const order = r.players
+      .filter((p) => last[p.id] > -1e6)
+      .slice()
+      .sort((a, b) => {
+        const fa = finishedAt[a.id] != null;
+        const fb = finishedAt[b.id] != null;
+        if (fa && fb) return a.place - b.place;
+        if (fa !== fb) return fa ? -1 : 1;
+        return last[b.id] - last[a.id];
+      });
+    const row = {};
+    order.forEach((p, i) => (row[p.id] = i + 1));
+    out.push(row);
+  }
+  return out;
+}
+
+function renderLastRace() {
+  const box = $('#last-race');
+  const r = loadLastRace();
+  if (!r?.history?.length) return box.classList.add('hidden');
+  box.classList.remove('hidden');
+  const when = new Date(r.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+  const result = (p) => (p.retired ? 'Out' : p.classified ? `Running (lap ${p.lap})` : 'Finished');
+  const pos = positionsByRound(r);
+  const n = r.players.length;
+  const small = window.innerWidth < 600; // phones: a narrower chart keeps the text readable
+  const W = small ? 400 : 760;
+  const H = 46 + n * (small ? 30 : 28);
+  const L = 34;
+  const R = small ? 78 : 110;
+  const T = 12;
+  const B = 26;
+  const x = (round) => L + ((round - 1) / Math.max(1, r.rounds - 1)) * (W - L - R);
+  const y = (place) => T + ((place - 1) / Math.max(1, n - 1)) * (H - T - B);
+  let svg = '';
+  for (let k = 1; k <= n; k++) svg += `<line x1="${L}" x2="${W - R}" y1="${y(k)}" y2="${y(k)}" stroke="#ffffff12"/><text x="${L - 8}" y="${y(k) + 4}" text-anchor="end" fill="#8b8fa3" font-size="11">P${k}</text>`;
+  const step = Math.max(1, Math.ceil(r.rounds / 12));
+  for (let rd = 1; rd <= r.rounds; rd += step) svg += `<text x="${x(rd)}" y="${H - 6}" text-anchor="middle" fill="#8b8fa3" font-size="11">${rd}</text>`;
+  for (const p of r.players) {
+    const pts = pos.map((row, i) => (row[p.id] ? [x(i + 1), y(row[p.id])] : null)).filter(Boolean);
+    if (!pts.length) continue;
+    svg += `<polyline points="${pts.map((q) => q.join(',')).join(' ')}" fill="none" stroke="${esc(p.color)}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+    const end = pts[pts.length - 1];
+    svg += `<circle cx="${end[0]}" cy="${end[1]}" r="4" fill="${esc(p.color)}" stroke="#1d1f27" stroke-width="2"/>`;
+    svg += `<text x="${end[0] + 10}" y="${end[1] + 4}" fill="#e8e9ef" font-size="12">${esc(p.name)}</text>`;
+  }
+  svg += `<line class="xh" x1="0" x2="0" y1="${T - 6}" y2="${H - B + 6}" stroke="#ffffff55" stroke-width="1" visibility="hidden"/>`;
+
+  const icons = (h) => [h.bonus ? '⬆' : '', h.boosted ? '🔥' : '', h.drafted ? '⇢' : '', h.spun ? '💥' : ''].join('');
+  const byRound = {};
+  for (const h of r.history) (byRound[h.round] ||= {})[h.pid] = h;
+  const roundsRows = Array.from({ length: r.rounds }, (_, i) => i + 1)
+    .map((rd) => `<tr><td class="num">${rd}</td>${r.players.map((p) => {
+      const h = byRound[rd]?.[p.id];
+      return `<td>${h ? `G${h.gear} · ${h.speed}${h.smoke ? ` · ${h.smoke}♨` : ''} ${icons(h)}` : '<span class="hint">—</span>'}</td>`;
+    }).join('')}</tr>`)
+    .join('');
+
+  box.innerHTML = `
+    <h2>Your last race</h2>
+    <div class="sub">${esc(r.track)} · ${r.sprint ? 'sprint' : `${r.laps} lap${r.laps > 1 ? 's' : ''}`} · ${r.rounds} rounds · ${esc(when)}</div>
+    <div class="rounds-wrap stats"><table>
+      <tr><th>#</th><th>Driver</th><th>Result</th><th class="num">Spin-outs</th><th class="num">Smoke paid</th><th class="num">Boosts</th><th class="num">Drafts</th></tr>
+      ${r.players.map((p) => `<tr><td>${p.place ?? ''}</td><td><span class="dot" style="background:${esc(p.color)}"></span> ${esc(p.name)}${p.id === r.you ? ' <span class="hint">(you)</span>' : ''}</td><td>${result(p)}</td><td class="num">${p.stats.spinouts}</td><td class="num">${p.stats.smokePaid}</td><td class="num">${p.stats.boosts}</td><td class="num">${p.stats.drafts}</td></tr>`).join('')}
+    </table></div>
+    <div class="chart-wrap">
+      <div class="chart-title">Position after each round</div>
+      <div class="legend">${r.players.map((p) => `<span><i style="background:${esc(p.color)}"></i>${esc(p.name)}</span>`).join('')}</div>
+      <svg class="pos-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Race position of each driver after every round">${svg}</svg>
+      <div class="tip hidden"></div>
+    </div>
+    <details>
+      <summary>Round by round</summary>
+      <div class="rounds-wrap"><table>
+        <tr><th>Round</th>${r.players.map((p) => `<th><span class="dot" style="background:${esc(p.color)}"></span> ${esc(p.name)}</th>`).join('')}</tr>
+        ${roundsRows}
+      </table></div>
+      <div class="key">G = gear · number = speed · ♨ = Smoke paid · ⬆ last-place bonus · 🔥 boost · ⇢ draft · 💥 spin-out</div>
+    </details>`;
+
+  // Hover: crosshair + everyone's position that round.
+  const chart = $('svg.pos-chart', box);
+  const tip = $('.tip', box);
+  const xh = $('.xh', chart);
+  chart.onpointermove = (e) => {
+    const pt = chart.createSVGPoint();
+    pt.x = e.clientX;
+    pt.y = e.clientY;
+    const p = pt.matrixTransform(chart.getScreenCTM().inverse());
+    const rd = Math.max(1, Math.min(r.rounds, Math.round(((p.x - L) / (W - L - R)) * (r.rounds - 1) + 1)));
+    xh.setAttribute('x1', x(rd));
+    xh.setAttribute('x2', x(rd));
+    xh.setAttribute('visibility', 'visible');
+    const row = pos[rd - 1];
+    const list = r.players.filter((q) => row[q.id]).sort((a, b) => row[a.id] - row[b.id]);
+    tip.innerHTML = `<b>Round ${rd}</b>${list.map((q) => {
+      const h = byRound[rd]?.[q.id];
+      return `<div><span><span class="dot" style="background:${esc(q.color)}"></span> P${row[q.id]} ${esc(q.name)}</span><span class="hint">${h ? `speed ${h.speed} ${icons(h)}` : ''}</span></div>`;
+    }).join('')}`;
+    tip.classList.remove('hidden');
+    const wrap = box.querySelector('.chart-wrap').getBoundingClientRect();
+    const left = e.clientX - wrap.left + 14;
+    tip.style.left = `${Math.min(left, wrap.width - tip.offsetWidth - 4)}px`;
+    tip.style.top = `${e.clientY - wrap.top + 12}px`;
+  };
+  chart.onpointerleave = () => {
+    tip.classList.add('hidden');
+    xh.setAttribute('visibility', 'hidden');
+  };
+}
+renderLastRace();
+
 // ── RESULTS ──
+let savedRaceKey = '';
 function renderResults(g) {
   const modal = $('#results');
   if (g.phase !== 'finished') return modal.classList.add('hidden');
+  const raceKey = `${S.room?.code}|${g.round}|${g.history?.length}|${g.log.at(-1)?.text}`;
+  if (raceKey !== savedRaceKey) {
+    savedRaceKey = raceKey;
+    saveLastRace(g);
+  }
   modal.classList.remove('hidden');
   $('#results-table').innerHTML =
     '<tr><th>#</th><th>Driver</th><th>Result</th><th>Spin-outs</th><th>Smoke paid</th><th>Boosts</th><th>Drafts</th></tr>' +

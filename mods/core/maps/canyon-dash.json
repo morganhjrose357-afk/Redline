@@ -1,0 +1,109 @@
+{
+  "id": "canyon-dash",
+  "name": "Canyon Dash",
+  "description": "A sprint: one run from the valley floor up through the switchbacks to the summit flag. No laps.",
+  "type": "sprint",
+  "spaces": 52,
+  "lanes": 2,
+  "laps": 1,
+  "width": 46,
+  "size": [
+    1000,
+    650
+  ],
+  "background": "#a0643a",
+  "path": [
+    [
+      230,
+      575
+    ],
+    [
+      430,
+      580
+    ],
+    [
+      600,
+      545
+    ],
+    [
+      650,
+      450
+    ],
+    [
+      560,
+      385
+    ],
+    [
+      360,
+      390
+    ],
+    [
+      230,
+      330
+    ],
+    [
+      250,
+      235
+    ],
+    [
+      420,
+      205
+    ],
+    [
+      600,
+      225
+    ],
+    [
+      740,
+      170
+    ],
+    [
+      760,
+      95
+    ],
+    [
+      640,
+      60
+    ],
+    [
+      470,
+      60
+    ]
+  ],
+  "decor": [
+    {
+      "shape": "ellipse",
+      "cx": 830,
+      "cy": 420,
+      "rx": 110,
+      "ry": 70,
+      "fill": "#2b6ea3"
+    },
+    {
+      "shape": "text",
+      "x": 420,
+      "y": 500,
+      "text": "CANYON DASH",
+      "fill": "#ffffff40",
+      "size": 28
+    }
+  ],
+  "scenery": {
+    "trees": 45,
+    "rocks": 26
+  },
+  "corners": [
+    {
+      "space": 13,
+      "limit": 3
+    },
+    {
+      "space": 26,
+      "limit": 3
+    },
+    {
+      "space": 43,
+      "limit": 2
+    }
+  ]
+}

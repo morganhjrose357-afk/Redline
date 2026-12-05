@@ -92,35 +92,46 @@ function scorePlan(game, p, g, combo, shiftCost) {
   return score + game.random() * 0.3;
 }
 
-export function botReact(game, p) {
+export function botUnderdog(game, p) {
   const t = game.turn;
-  const b = game.rules.boost;
-  if (!b.enabled || t.boosts >= b.maxPerTurn || p.engine < b.smokeCost + 2) return { boost: false };
-  const worst = game.cornerSpeedOf(t) + (b.countsForCorners ? 5 : 0);
-  const risk = game.cornerCost(t.startPos, p.car.pos + 5, worst).total;
-  return { boost: risk === 0 };
+  const bonus = game.rules.underdog.bonusMove;
+  const speed = game.cornerSpeedOf(t);
+  const stay = game.cornerCost(t.startPos, p.car.pos, speed).total;
+  const to = game.simulateMove(p, bonus);
+  const go = game.cornerCost(t.startPos, to, speed + (game.rules.underdog.countsForCorners ? bonus : 0)).total;
+  const spare = game.available(p, t) + game.rules.underdog.bonusCool;
+  return go <= stay || go <= spare - 2;
 }
 
-export function botFinish(game, p) {
+export function botReact(game, p) {
   const t = game.turn;
-  const cool = p.hand.filter((c) => game.cards[c.id].coolable).slice(0, t.cool).map((c) => c.uid);
-  const engineAfterCool = p.engine + cool.length;
-  let draft = false;
-  if (game.canDraft(p, t)) {
-    const speed = game.cornerSpeedOf(t);
-    const stay = game.cornerCost(t.startPos, p.car.pos, speed).total;
-    const to = game.simulateMove(p, game.draftDistance(t));
-    const extra = game.rules.draft.countsForCorners ? to - p.car.pos : 0;
-    const go = game.cornerCost(t.startPos, to, speed + extra).total;
-    draft = go <= stay || go <= Math.max(0, engineAfterCool - 3);
-    if (go > engineAfterCool) draft = false;
-  }
-  const discard = p.hand
-    .filter((c) => !cool.includes(c.uid))
+  const cool = p.hand.filter((c) => game.cards[c.id].coolable).slice(0, Math.max(0, t.cool - t.cooled.length)).map((c) => c.uid);
+  const b = game.rules.boost;
+  const spare = game.available(p, t) + cool.length;
+  if (!b.enabled || t.boosts >= b.maxPerTurn || spare < b.smokeCost + 2) return { boost: false, cool };
+  const worst = game.cornerSpeedOf(t) + (b.countsForCorners ? 5 : 0);
+  const risk = game.cornerCost(t.startPos, p.car.pos + 5, worst).total;
+  return { boost: risk === 0, cool };
+}
+
+export function botDraft(game, p) {
+  const t = game.turn;
+  if (!game.canDraft(p, t)) return false;
+  const spare = game.available(p, t);
+  const speed = game.cornerSpeedOf(t);
+  const stay = game.cornerCost(t.startPos, p.car.pos, speed).total;
+  const to = game.simulateMove(p, game.draftDistance(t));
+  const extra = game.rules.draft.countsForCorners ? to - p.car.pos : 0;
+  const go = game.cornerCost(t.startPos, to, speed + extra).total;
+  if (go > spare) return false;
+  return go <= stay || go <= Math.max(0, spare - 3);
+}
+
+export function botDiscard(game, p) {
+  return p.hand
     .filter((c) => {
       const d = game.cards[c.id];
       return d.discardable !== false && d.kind === 'throttle' && (d.value || 0) <= 1 && p.car.gear >= 2;
     })
     .map((c) => c.uid);
-  return { cool, draft, discard };
 }

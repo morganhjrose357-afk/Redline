@@ -36,9 +36,10 @@ export const SETTINGS_SCHEMA = [
   { group: 'Tactics', key: 'draftEnabled', label: 'Drafting allowed', type: 'bool', path: 'draft.enabled' },
   { group: 'Tactics', key: 'draftDistance', label: 'Draft distance', type: 'number', path: 'draft.distance', min: 0, max: 9 },
   { group: 'Tactics', key: 'draftRange', label: 'Draft range (spaces ahead)', type: 'number', path: 'draft.range', min: 0, max: 5 },
-  { group: 'Tactics', key: 'underdogEnabled', label: 'Underdog bonus', type: 'bool', path: 'underdog.enabled' },
-  { group: 'Tactics', key: 'underdogMove', label: 'Underdog +speed', type: 'number', path: 'underdog.bonusMove', min: 0, max: 9 },
-  { group: 'Tactics', key: 'underdogCool', label: 'Underdog +cool', type: 'number', path: 'underdog.bonusCool', min: 0, max: 9 },
+  { group: 'Tactics', key: 'underdogEnabled', label: 'Last-place bonus', type: 'bool', path: 'underdog.enabled' },
+  { group: 'Tactics', key: 'underdogMode', label: 'Last-place bonus is', type: 'select', path: 'underdog.mode', options: [['choice', 'Optional: the player turns it on or off'], ['auto', 'Automatic: always applied']] },
+  { group: 'Tactics', key: 'underdogMove', label: 'Last-place +speed', type: 'number', path: 'underdog.bonusMove', min: 0, max: 9 },
+  { group: 'Tactics', key: 'underdogCool', label: 'Last-place +cool', type: 'number', path: 'underdog.bonusCool', min: 0, max: 9 },
 ];
 
 export function readPath(obj, path) {

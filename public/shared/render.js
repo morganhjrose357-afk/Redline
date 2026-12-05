@@ -6,7 +6,7 @@ import { drawGround, drawWater, drawNature, drawGrandstand, drawTyres } from './
 
 export { el };
 
-const pathD = (pts) => 'M' + pts.map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join('L') + 'Z';
+const pathD = (pts, closed = true) => 'M' + pts.map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join('L') + (closed ? 'Z' : '');
 
 function drawDecor(svg, decor = [], { text = false, seed = '' } = {}) {
   for (const d of decor) {
@@ -44,14 +44,16 @@ export function renderTrack(svg, map, opts = {}) {
   if (scenery) drawGrandstand(svg, map, T);
 
   const W = T.width;
-  const center = pathD(T.samples);
-  el('path', { d: center, fill: 'none', stroke: '#0000004d', 'stroke-width': W + 22, 'stroke-linejoin': 'round', transform: 'translate(3,5)' }, svg);
-  el('path', { d: center, fill: 'none', stroke: '#ecebe4', 'stroke-width': W + 8, 'stroke-linejoin': 'round' }, svg);
-  el('path', { d: center, fill: 'none', stroke: '#2a2b30', 'stroke-width': W + 4, 'stroke-linejoin': 'round' }, svg);
-  el('path', { d: center, fill: 'none', stroke: '#45464e', 'stroke-width': W, 'stroke-linejoin': 'round' }, svg);
+  const C = T.closed;
+  const center = pathD(T.road, C);
+  const cap = C ? {} : { 'stroke-linecap': 'butt' };
+  el('path', { d: center, fill: 'none', stroke: '#0000004d', 'stroke-width': W + 22, 'stroke-linejoin': 'round', transform: 'translate(3,5)', ...cap }, svg);
+  el('path', { d: center, fill: 'none', stroke: '#ecebe4', 'stroke-width': W + 8, 'stroke-linejoin': 'round', ...cap }, svg);
+  el('path', { d: center, fill: 'none', stroke: '#2a2b30', 'stroke-width': W + 4, 'stroke-linejoin': 'round', ...cap }, svg);
+  el('path', { d: center, fill: 'none', stroke: '#45464e', 'stroke-width': W, 'stroke-linejoin': 'round', ...cap }, svg);
   // Racing line: a bold edge on the inside lane. When two cars share a
   // space, the one on this side is ahead.
-  el('path', { d: pathD(T.offsetPolyline(T.inner * (W / 2 + 4))), fill: 'none', stroke: '#ffffff', 'stroke-width': 9, 'stroke-linejoin': 'round', class: 'racing-line' }, svg);
+  el('path', { d: pathD(T.offsetPolyline(T.inner * (W / 2 + 4)), C), fill: 'none', stroke: '#ffffff', 'stroke-width': 9, 'stroke-linejoin': 'round', class: 'racing-line' }, svg);
 
   // Kerbs: a thin red-and-white strip on the outside of every bend, covering
   // the stretch of road that actually curves around the corner line.
@@ -88,7 +90,7 @@ export function renderTrack(svg, map, opts = {}) {
 
   for (let k = 1; k < T.lanes; k++) {
     const off = -W / 2 + (k * W) / T.lanes;
-    el('path', { d: pathD(T.offsetPolyline(off)), fill: 'none', stroke: '#ffffff55', 'stroke-width': 1.5, 'stroke-dasharray': '7 9' }, svg);
+    el('path', { d: pathD(T.offsetPolyline(off), C), fill: 'none', stroke: '#ffffff55', 'stroke-width': 1.5, 'stroke-dasharray': '7 9' }, svg);
   }
 
   const spaces = el('g', { class: 'spaces' }, svg);
@@ -102,15 +104,25 @@ export function renderTrack(svg, map, opts = {}) {
     }
   }
 
-  // Start / finish chequers.
-  {
-    const p = T.pointAt(0);
+  // Start / finish. A loop shares one chequered line; a sprint has a white
+  // start line and a chequered finish line at the far end.
+  const chequers = (s) => {
+    const p = T.pointAt(s);
     const cells = 6;
     const sz = W / cells;
     const g = el('g', { transform: `translate(${p.x},${p.y}) rotate(${p.angle})` }, svg);
     for (let r = 0; r < 2; r++)
       for (let c = 0; c < cells; c++)
         el('rect', { x: (r - 1) * sz, y: -W / 2 + c * sz, width: sz, height: sz, fill: (r + c) % 2 ? '#111' : '#f4f4f4' }, g);
+  };
+  if (C) chequers(0);
+  else {
+    const p = T.pointAt(0);
+    const g = el('g', { transform: `translate(${p.x},${p.y}) rotate(${p.angle})` }, svg);
+    el('rect', { x: -3, y: -W / 2, width: 6, height: W, fill: '#f4f4f4' }, g);
+    const t = el('text', { x: -10, y: 0, 'font-size': 10, 'font-weight': 800, fill: '#fff', 'text-anchor': 'middle', transform: 'rotate(-90 -10 0)' }, g);
+    t.textContent = 'START';
+    chequers(T.total);
   }
 
   // Corners: red line across the track + speed-limit badge on the outside.

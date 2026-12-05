@@ -21,6 +21,7 @@ const failRules = [
   { overspeedFail: { moveBack: 'turnStart', skipTurns: 1, payWhatYouCan: false } },
   { finish: { endWhen: 'firstFinisherRound' }, laps: 1 },
   { planning: { lockMode: 'untilFirstMove', graceSeconds: 3 } },
+  { underdog: { mode: 'auto' } },
 ];
 
 function check(game) {
@@ -35,7 +36,7 @@ function check(game) {
   }
   const occ = {};
   for (const p of game.onTrack()) {
-    const k = `${((p.car.pos % game.N) + game.N) % game.N}:${p.car.lane}`;
+    const k = `${game.wrap(p.car.pos)}:${p.car.lane}`;
     if (occ[k]) throw new Error(`two cars in ${k}`);
     occ[k] = 1;
   }
@@ -55,7 +56,7 @@ for (const modsOn of combos) {
           const need = game.needsInput();
           if (!need.length && game.advance(Infinity)) continue;
           if (!need.length) throw new Error(`stuck in ${game.phase}`);
-          game.autoPlay(need[0].pid);
+          game.autoPlay(need[0].pid, undefined, { oneStep: (guard & 1) === 0 });
           check(game);
           if (++guard > 20000) throw new Error('race did not end');
         }

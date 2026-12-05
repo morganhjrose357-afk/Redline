@@ -54,7 +54,7 @@
 
     "boost": { "enabled": true, "smokeCost": 1, "maxPerTurn": 1, "countsForCorners": true },
     "draft": { "enabled": true, "distance": 2, "range": 1, "minSpeed": 1, "countsForCorners": false },
-    "underdog": { "enabled": true, "counts": { "2": 1, "5": 2 }, "bonusMove": 1, "bonusCool": 1, "countsForCorners": true },
+    "underdog": { "enabled": true, "mode": "choice", "counts": { "2": 1, "5": 2 }, "bonusMove": 1, "bonusCool": 1, "countsForCorners": true },
 
     "corners": { "smokePerExcess": 1 },
     "overspeedFail": {
@@ -68,7 +68,7 @@
       "retire": false
     },
 
-    "planning": { "lockMode": "instant", "graceSeconds": 4 },
+    "planning": { "lockMode": "confirm", "graceSeconds": 4 },
     "timers": { "plan": 0, "react": 0, "disconnectGrace": 20 },
     "finish": { "endWhen": "allFinished", "tiebreak": "distance", "maxRounds": 120 }
   },

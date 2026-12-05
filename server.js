@@ -22,7 +22,7 @@ const PUBLIC = path.join(ROOT, 'public');
 const MODS_DIR = path.join(ROOT, 'mods');
 const PORT = Number(process.env.PORT) || 3000;
 const BOT_PLAN_DELAY = 500;
-const BOT_TURN_DELAY = 1700;
+const BOT_STEP_DELAY = 900; // bots take each step of their turn in view of everyone
 const COLORS = ['#e63946', '#f4a261', '#2a9d8f', '#4cc9f0', '#e9c46a', '#9b5de5', '#06d6a0', '#f15bb5', '#ffffff', '#8d99ae'];
 const BOT_NAMES = ['Axel', 'Pistonia', 'Turbo Tam', 'Rev', 'Skid', 'Camber', 'Nitra', 'Gearbox Gus', 'Apex', 'Chicane'];
 
@@ -316,8 +316,14 @@ async function handle(ws, msg) {
     case 'boost':
       need(game).boost(member.id);
       break;
-    case 'endTurn':
-      need(game).endTurn(member.id, { cool: msg.cool, draft: !!msg.draft, discard: msg.discard });
+    case 'cool':
+      need(game).cool(member.id, msg.uid);
+      break;
+    case 'uncool':
+      need(game).uncool(member.id, msg.uid);
+      break;
+    case 'endStep':
+      need(game).endStep(member.id, { underdog: !!msg.underdog, draft: !!msg.draft, discard: msg.discard });
       break;
     case 'autopilot': {
       const p = need(game).player(member.id);
@@ -411,16 +417,16 @@ setInterval(() => {
       if (game.phase === 'finished') break;
       const m = room.members.get(pid);
       const p = game.player(pid);
-      const since = kind === 'plan' ? game.phaseStartedAt : game.turn?.startedAt ?? now;
+      const since = kind === 'plan' ? game.phaseStartedAt : game.turn?.stageAt ?? game.turn?.startedAt ?? now;
       let reason = null;
       if (p.bot) {
-        if (now - since < (kind === 'plan' ? BOT_PLAN_DELAY : BOT_TURN_DELAY)) continue;
+        if (now - since < (kind === 'plan' ? BOT_PLAN_DELAY : BOT_STEP_DELAY)) continue;
         reason = '';
       } else if (game.deadline && now >= game.deadline) reason = 'out of time';
       else if (!m || (!m.connected && now - Math.max(m.disconnectedAt || 0, since) > grace)) reason = 'disconnected';
       if (reason === null) continue;
       try {
-        game.autoPlay(pid, reason || undefined);
+        game.autoPlay(pid, reason || undefined, { oneStep: p.bot });
       } catch (e) {
         console.error('autoplay failed', e);
       }

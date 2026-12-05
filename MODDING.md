@@ -81,7 +81,8 @@ These are all the rules from `mods/core/mod.json`. Any mod, and the lobby's Adva
 
   "boost":    { "enabled": true, "smokeCost": 1, "maxPerTurn": 1, "countsForCorners": true },
   "draft":    { "enabled": true, "distance": 2, "range": 1, "minSpeed": 1, "countsForCorners": false },
-  "underdog": { "enabled": true, "counts": { "2": 1, "5": 2 }, "bonusMove": 1, "bonusCool": 1, "countsForCorners": true },
+  "underdog": { "enabled": true, "mode": "choice", "counts": { "2": 1, "5": 2 }, "bonusMove": 1, "bonusCool": 1, "countsForCorners": true },
+  //            mode: "choice" (player turns the bonus on or off each time) | "auto" (always applied)
   //            counts: with ≥2 players 1 underdog, with ≥5 players 2.
 
   "corners": { "smokePerExcess": 1 },   // Smoke per point over the limit (decimals round up)
@@ -103,7 +104,7 @@ These are all the rules from `mods/core/mod.json`. Any mod, and the lobby's Adva
   //   "confirm"        player presses Confirm
   //   "untilAll"       auto-submits, but can be dragged back out until everyone is ready
   //   "untilFirstMove" like untilAll, plus a grace window (graceSeconds) before the first car moves
-  "planning": { "lockMode": "instant", "graceSeconds": 4 },
+  "planning": { "lockMode": "confirm", "graceSeconds": 4 },
 
   "timers": { "plan": 0, "react": 0, "disconnectGrace": 20 },  // seconds; 0 = off
   "finish": { "endWhen": "allFinished", "tiebreak": "distance", "maxRounds": 120 }
@@ -196,7 +197,8 @@ Draw tracks in **`/editor.html`**. It exports this format:
     { "shape": "circle", "cx": 100, "cy": 100, "r": 30, "fill": "#335" },
     { "shape": "text", "x": 520, "y": 298, "text": "HARBOR LOOP", "fill": "#ffffff55", "size": 30 }
   ],
-  "path": [[430,110], [700,105], ...],   // closed loop; point 0 is the start/finish line
+  "type": "loop",           // "loop" (laps, start = finish) or "sprint" (one run, separate finish)
+  "path": [[430,110], [700,105], ...],   // loop: point 0 is the start/finish line
   "scenery": { "trees": 60, "rocks": 8, "grandstand": true, "tyres": true },  // optional; false = plain background
   "racingLineSide": 1,     // optional: force which side is the inside lane (+1/-1); default = inside of the loop
   "corners": [
@@ -209,6 +211,10 @@ Draw tracks in **`/editor.html`**. It exports this format:
 **Scenery.** Every track gets low-poly scenery for free: a faceted grass mesh in the `background` colour, trees and rocks that keep clear of the road, water and text, a grandstand beside the start straight and tyre walls behind each corner. It is generated from the map's `id`, so a track always looks the same for everyone. Tune it with the `scenery` object (`trees` and `rocks` are counts; `grandstandSide` is +1/-1), or set `"scenery": false` to turn it off. Kerbs follow the bend around each corner line automatically.
 
 The race runs in the order of the path points. Cars line up on the grid just behind point 0. A car crosses a corner when it moves from before that space to on or after it.
+
+**Sprint tracks** (`"type": "sprint"`) are open roads, straight or curvy: the race starts at point 0 (white line) and finishes at the last point (chequered line), with no laps. The game adds a straight run-up behind the start for the grid and a short run-off after the finish, so leave a little room for both inside the canvas. See `mods/core/maps/canyon-dash.json`.
+
+**Auto corners.** The editor's ⚙ Auto corners button (or `autoCorners(map)` in `public/shared/auto-corners.js`) finds every bend, puts the corner line at its sharpest point and suggests a limit from how tight it is. Tweak the limits afterwards.
 
 To ship a track, drop the `.json` file into any mod's `maps/` folder. See `mods/track-pack` for an example.
 
@@ -241,24 +247,30 @@ Scripts run **on the server**, so only install mods you trust. A hook that throw
 | `resolveStart` | `(game)` | after everyone has locked in |
 | `cardPlayed` | `(game, p, card, def, t)` | react to specific cards |
 | `beforeMove` | `(game, p, t)` | change `t.cardSpeed`, `t.bonusMove`, `t.cool`, `t.draftBonus`, `t.cornerSpeedMod` |
-| `afterMove` | `(game, p, t)` | after the main move, before the player reacts |
+| `afterMove` | `(game, p, t)` | after the main move, before the player's steps |
+| `stageStart` | `(game, p, t, stage)` | a step that needs the player begins (`underdog`, `react`, `draft`, `discard`) |
+| `stageEnd` | `(game, p, t, stage)` | any step finishes, including automatic and skipped ones (`move`, `corners`, `draw`, …) |
 | `boost` | `(game, p, t, info)` | change `info.value` |
 | `cornerLimit` | `(game, corner, info)` | change `info.limit` (**no side effects**: also used for on-screen badges) |
 | `cornerCheck` | `(game, p, t, info)` | per-player: change `info.speed`, `info.limit`, `info.smokePerExcess` |
 | `overspeedFail` | `(game, p, t, info)` | change `info.fail` (same shape as `rules.overspeedFail`) for this one spin-out |
-| `turnEnd` | `(game, p, t)` | after corners, discard and refill |
+| `turnEnd` | `(game, p, t)` | after the draw step (corners, discard and refill are done) |
 | `roundEnd` | `(game)` | after finishers are placed |
 | `raceEnd` | `(game)` | final standings are in `game.standings()` |
 
 ### Turn object (`t`)
 
-`startPos, gear, fromGear, played[] (cards the player chose), flipped[] (cards found by reveal effects), boostCards[], revealed[], cardSpeed, bonusMove, boostSpeed, boosts, cool, draftBonus, draftMoved, cornerSpeedMod, drafted`
+`stage, startPos, gear, fromGear, played[] (cards the player chose), flipped[] (cards found by reveal effects), boostCards[], revealed[], cooled[], cardSpeed, bonusMove, bonusTaken, boostSpeed, boosts, cool, draftBonus, draftMoved, cornerSpeedMod, drafted, owed, shaken, corners[]`
+
+A turn is a list of steps: `move` (auto) → `underdog` → `react` → `draft` → `corners` (auto) → `discard` → `draw` (auto). `t.stage` is the current one. Smoke for corners and gear jumps is added to `t.owed` and paid at the start of `discard` (boosts pay at once), so a mod that charges Smoke mid-turn should add to `t.owed`; `game.available(p)` is the engine minus what's owed. Spin-out cards are counted in `t.shaken` and arrive in `draw`.
+
+Player actions (what the client sends): `game.boost(pid)`, `game.cool(pid, uid)`, `game.uncool(pid, uid)` in the `react` step, and `game.endStep(pid, { underdog, draft, discard })` to finish any step.
 
 ### Player object (`p`)
 
 `id, name, color, bot, car {pos, lane, gear}, engine, deck[], hand[], discard[], skipTurns, underdog, finished, retired, place, stats`
 
-`car.pos` is the absolute distance travelled. The space on the track is `pos mod game.N`, and the race finishes at `game.laps * game.N`.
+`car.pos` is the absolute distance travelled. The space on the track is `game.wrap(pos)` (`pos mod game.N` on a loop), and the race finishes at `game.finishPos()` (`game.laps * game.N`).
 
 ### Game helpers
 

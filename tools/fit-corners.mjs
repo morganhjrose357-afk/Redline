@@ -2,12 +2,9 @@
 // Usage: node tools/fit-corners.mjs mods/core/maps/harbor-loop.json [--write]
 import fs from 'node:fs';
 import { buildTrack } from '../public/shared/track-geom.js';
+import { bendAt } from '../public/shared/auto-corners.js';
 
-export function bendAt(T, i) {
-  const a = T.pointAt(T.sAtSpace(i - 1)).angle;
-  const b = T.pointAt(T.sAtSpace(i + 1)).angle;
-  return ((b - a + 540) % 360) - 180;
-}
+export { bendAt };
 
 for (const file of process.argv.slice(2).filter((f) => !f.startsWith('--'))) {
   const map = JSON.parse(fs.readFileSync(file, 'utf8'));

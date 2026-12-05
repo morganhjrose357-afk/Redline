@@ -10,7 +10,7 @@
 // mods can hook into the flow with api.on(event, fn). See MODDING.md.
 
 import { builtinEffects } from './effects.js';
-import { botPlan, botReact, botFinish } from './bot.js';
+import { botPlan, botReact, botUnderdog, botDraft, botDiscard } from './bot.js';
 import { clone, makeRng, mod, GameError } from './util.js';
 
 const KIND_DEFAULTS = {
@@ -32,6 +32,13 @@ export function normalizeCard(def) {
 }
 
 const err = (msg) => new GameError(msg);
+// Only mention autopilot once per turn.
+const t0Logged = (game, pid) => {
+  const t = game.turn;
+  if (!t || t.pid !== pid || t.autoLogged) return false;
+  return (t.autoLogged = true);
+};
+const STAGE_NAMES = { move: 'move', underdog: 'last-place bonus', react: 'cool / boost', draft: 'draft', corners: 'corner check', discard: 'discard', draw: 'draw' };
 
 export class Game {
   constructor({ content, roster, seed = Date.now(), clock = Date.now }) {
@@ -41,7 +48,9 @@ export class Game {
     this.map = content.map;
     this.N = this.map.spaces;
     this.lanes = this.rules.lanes || this.map.lanes || 2;
-    this.laps = this.rules.laps || this.map.laps || 2;
+    // Sprint tracks run once from a start line to a separate finish line.
+    this.sprint = this.map.type === 'sprint';
+    this.laps = this.sprint ? 1 : this.rules.laps || this.map.laps || 2;
     this.rng = makeRng(seed);
     this.clock = clock;
     this.hooks = content.hooks || {};
@@ -61,6 +70,7 @@ export class Game {
     this.finishSeq = 0;
     this.uid = 1;
     this.version = 0;
+    this.history = []; // one entry per completed turn, for the race review
 
     const grid = this.shuffle(roster.slice());
     this.players = grid.map((r, i) => ({
@@ -225,9 +235,24 @@ export class Game {
     return Math.min(this.laps, Math.max(1, Math.floor(p.car.pos / this.N) + 1));
   }
 
+  /** Which physical space a position is on (loops wrap around; sprints don't). */
+  wrap(pos) {
+    return this.sprint ? pos : mod(pos, this.N);
+  }
+
+  /** How many spaces `to` is ahead of `from` (on a loop, measured forwards around the lap). */
+  ahead(from, to) {
+    return this.sprint ? to - from : mod(to - from, this.N);
+  }
+
+  /** Position a car must reach to finish. */
+  finishPos() {
+    return this.laps * this.N;
+  }
+
   carsAt(pos, except) {
-    const s = mod(pos, this.N);
-    return this.onTrack().filter((q) => q !== except && mod(q.car.pos, this.N) === s);
+    const s = this.wrap(pos);
+    return this.onTrack().filter((q) => q !== except && this.wrap(q.car.pos) === s);
   }
 
   spaceFull(pos, except) {
@@ -280,6 +305,10 @@ export class Game {
     const out = [];
     if (to <= from) return out;
     for (const corner of this.map.corners) {
+      if (this.sprint) {
+        if (from < corner.space && corner.space <= to) out.push({ corner, boundary: corner.space });
+        continue;
+      }
       let b = corner.space + Math.ceil((from + 1 - corner.space) / this.N) * this.N;
       for (; b <= to; b += this.N) out.push({ corner, boundary: b });
     }
@@ -472,6 +501,15 @@ export class Game {
     );
   }
 
+  /** Smoke the player can still spend this turn (engine minus what they already owe). */
+  available(p, t = this.turn) {
+    return p.engine - (t && t.pid === p.id ? t.owed : 0);
+  }
+
+  // A turn is a fixed list of steps. Steps marked auto run by themselves;
+  // the others wait for the player's "End step".
+  //   move (auto) → underdog → react (cool / boost / cards, any order) → draft
+  //   → corners (auto) → discard → draw (auto)
   startTurn(p) {
     const plan = p.plan;
     const gearDef = this.rules.gears[plan.gear];
@@ -485,8 +523,10 @@ export class Game {
       boostCards: [],
       revealed: [],
       boostRevealed: [],
+      cooled: [],
       cardSpeed: 0,
       bonusMove: 0,
+      bonusTaken: false,
       boostSpeed: 0,
       boosts: 0,
       cool: gearDef.cool || 0,
@@ -494,36 +534,108 @@ export class Game {
       draftMoved: 0,
       cornerSpeedMod: 0,
       drafted: false,
+      owed: plan.shiftCost || 0, // paid in the discard step
+      shaken: 0,
+      discarded: 0,
+      drew: 0,
+      corners: [],
+      stage: 'move',
+      trail: [],
       startedAt: this.clock(),
     });
-    if (plan.shiftCost) {
-      this.gainSmoke(p, plan.shiftCost);
-      this.logMsg(`${p.name} jumps from gear ${t.fromGear} to ${plan.gear} (−${plan.shiftCost} Smoke).`);
-    }
+    if (plan.shiftCost) this.logMsg(`${p.name} jumps from gear ${t.fromGear} to ${plan.gear} (${plan.shiftCost} Smoke, paid at discard).`);
     p.car.gear = plan.gear;
 
+    // MOVE (auto)
     for (const uid of plan.uids) {
       const i = p.hand.findIndex((c) => c.uid === uid);
       if (i >= 0) t.played.push(p.hand.splice(i, 1)[0]);
     }
     for (const card of t.played.slice()) this.playCard(p, card, t);
-
-    if (p.underdog) {
-      t.bonusMove += this.rules.underdog.bonusMove;
-      t.cool += this.rules.underdog.bonusCool;
-    }
+    const auto = p.underdog && this.underdogMode() === 'auto';
+    if (auto) this.applyUnderdog(p, t, false);
     this.emit('beforeMove', p, t);
     const speed = t.cardSpeed + t.bonusMove;
     const moved = this.moveCar(p, speed);
     const names = t.played.map((c) => this.cards[c.id].name).join(', ');
     this.logMsg(
-      `${p.name} (gear ${t.gear}) plays ${names || 'nothing'}${p.underdog && t.bonusMove ? ` +${t.bonusMove} last-place bonus` : ''} → speed ${speed}` +
+      `${p.name} (gear ${t.gear}) plays ${names || 'nothing'}${auto && t.bonusMove ? ` +${t.bonusMove} last-place bonus` : ''} → speed ${speed}` +
         (moved < speed ? ` (boxed in, moved ${moved})` : ''),
     );
     this.emit('afterMove', p, t);
-    t.stage = 'react';
+    this.passStage(p, t, 'move', `speed ${speed}${moved < speed ? ` (moved ${moved})` : ''}`);
     this.setDeadline(this.rules.timers.react);
-    this.version++;
+    this.enterStage(p, t, 'underdog');
+  }
+
+  underdogMode() {
+    const u = this.rules.underdog;
+    return !u.enabled ? 'off' : u.mode === 'auto' ? 'auto' : 'choice';
+  }
+
+  applyUnderdog(p, t, move = true) {
+    t.bonusTaken = true;
+    t.bonusMove += this.rules.underdog.bonusMove;
+    t.cool += this.rules.underdog.bonusCool;
+    if (move) {
+      const moved = this.moveCar(p, this.rules.underdog.bonusMove);
+      this.logMsg(`${p.name} takes the last-place bonus: +${moved}.`);
+    }
+  }
+
+  passStage(p, t, id, detail = '', skipped = false) {
+    t.trail.push({ id, d: detail, skipped });
+    this.emit('stageEnd', p, t, id);
+  }
+
+  /** Does the player have anything to decide in this step? */
+  stageIsManual(p, t, id) {
+    if (id === 'underdog') return p.underdog && this.underdogMode() === 'choice';
+    if (id === 'react') return true;
+    if (id === 'draft') return this.canDraft(p, t);
+    if (id === 'discard') return true;
+    return false;
+  }
+
+  /** Go to step `id`, running automatic steps (and skipping empty ones) on the way. */
+  enterStage(p, t, id) {
+    const order = ['underdog', 'react', 'draft', 'corners', 'discard', 'draw'];
+    for (let i = order.indexOf(id); i < order.length; i++) {
+      const st = order[i];
+      t.stage = st;
+      if (st === 'corners') {
+        t.corners = this.resolveCorners(p, t);
+        this.passStage(p, t, 'corners', '');
+        continue;
+      }
+      if (st === 'draw') return this.finishTurn(p, t);
+      if (st === 'discard') this.startDiscard(p, t);
+      if (this.stageIsManual(p, t, st)) {
+        t.stageAt = this.clock();
+        this.emit('stageStart', p, t, st);
+        this.version++;
+        return;
+      }
+      const why = { underdog: p.underdog ? 'automatic' : 'not last', draft: 'no car to draft' }[st] || '';
+      if (st === 'underdog' && p.underdog) this.passStage(p, t, st, `+${t.bonusMove} speed`);
+      else this.passStage(p, t, st, why, true);
+    }
+  }
+
+  /** Discard step begins: Smoke owed this turn is paid and the played cards go to the discard pile. */
+  startDiscard(p, t) {
+    if (t.owed > 0) {
+      const paid = this.gainSmoke(p, t.owed);
+      p.stats.smokePaid += paid;
+      t.paid = paid;
+      this.logMsg(`${p.name} pays ${paid} Smoke.`);
+    }
+    t.owed = 0;
+    p.discard.push(...t.played, ...t.flipped, ...t.boostCards);
+    t.cleared = t.played.length + t.flipped.length + t.boostCards.length;
+    t.played = [];
+    t.flipped = [];
+    t.boostCards = [];
   }
 
   playCard(p, card, t) {
@@ -545,9 +657,10 @@ export class Game {
     this.emit('cardPlayed', p, card, def, t);
   }
 
-  requireReact(pid) {
+  requireStage(pid, ...stages) {
     const t = this.turn;
     if (this.phase !== 'resolve' || !t || t.pid !== pid) throw err("It isn't your turn.");
+    if (stages.length && !stages.includes(t.stage)) throw err(`You can't do that in the ${STAGE_NAMES[t.stage] || t.stage} step.`);
     return { p: this.player(pid), t };
   }
 
@@ -559,16 +672,17 @@ export class Game {
     const d = this.rules.draft;
     if (!d.enabled || t.drafted) return false;
     if (this.turnSpeed(t) < (d.minSpeed ?? 0)) return false;
-    return this.onTrack().some((q) => q !== p && mod(q.car.pos - p.car.pos, this.N) <= d.range);
+    return this.onTrack().some((q) => q !== p && this.ahead(p.car.pos, q.car.pos) <= d.range && this.ahead(p.car.pos, q.car.pos) >= 0);
   }
 
   boost(pid) {
-    const { p, t } = this.requireReact(pid);
+    const { p, t } = this.requireStage(pid, 'react');
     const b = this.rules.boost;
     if (!b.enabled) throw err('Boosting is disabled.');
     if (t.boosts >= b.maxPerTurn) throw err('You already boosted this turn.');
-    if (p.engine < b.smokeCost) throw err('Not enough Smoke in your engine.');
-    this.gainSmoke(p, b.smokeCost);
+    if (this.available(p, t) < b.smokeCost) throw err('Not enough Smoke in your engine.');
+    this.gainSmoke(p, b.smokeCost); // boost Smoke is paid straight away
+    p.stats.smokePaid += b.smokeCost;
     t.boosts++;
     p.stats.boosts++;
     const before = t.revealed.length;
@@ -582,54 +696,89 @@ export class Game {
     this.version++;
   }
 
-  /** Finish your react step: cool, optionally draft, discard. Then corners & refill. */
-  endTurn(pid, { cool = [], draft = false, discard = [] } = {}) {
-    const { p, t } = this.requireReact(pid);
-    cool = [...new Set(cool || [])];
-    discard = [...new Set(discard || [])];
-    for (const uid of cool) {
-      const c = p.hand.find((x) => x.uid === uid);
-      if (!c || !this.cards[c.id].coolable) throw err('You can only cool Smoke cards from your hand.');
-    }
-    if (cool.length > t.cool) throw err(`You can cool at most ${t.cool} card${t.cool === 1 ? '' : 's'} this turn.`);
-    for (const uid of discard) {
-      const c = p.hand.find((x) => x.uid === uid);
-      if (!c || cool.includes(uid)) throw err('Bad discard selection.');
-      if (this.cards[c.id].discardable === false) throw err(`${this.cards[c.id].name} can't be discarded.`);
-    }
-    if (draft && !this.canDraft(p, t)) throw err('No car close enough to draft.');
+  /** Cool one Smoke card from hand back into the engine. */
+  cool(pid, uid) {
+    const { p, t } = this.requireStage(pid, 'react');
+    if (t.cooled.length >= t.cool) throw err(t.cool ? `You can cool at most ${t.cool} card${t.cool === 1 ? '' : 's'} this turn.` : `Gear ${t.gear} can't cool.`);
+    const i = p.hand.findIndex((c) => c.uid === uid);
+    if (i < 0 || !this.cards[p.hand[i].id].coolable) throw err('You can only cool Smoke cards from your hand.');
+    t.cooled.push(p.hand.splice(i, 1)[0]);
+    p.engine++;
+    this.version++;
+  }
 
-    // 1. Cooling
-    if (cool.length) {
-      p.hand = p.hand.filter((c) => !cool.includes(c.uid));
-      p.engine += cool.length;
-      this.logMsg(`${p.name} cools ${cool.length} Smoke.`);
+  /** Take a cooled card back (changed your mind). */
+  uncool(pid, uid) {
+    const { p, t } = this.requireStage(pid, 'react');
+    const i = t.cooled.findIndex((c) => c.uid === uid);
+    if (i < 0) throw err('That card was not cooled.');
+    if (this.available(p, t) < 1) throw err('That Smoke is already spent.');
+    p.hand.push(t.cooled.splice(i, 1)[0]);
+    p.engine--;
+    this.version++;
+  }
+
+  /**
+   * Finish the current step. Choices for this step:
+   *   underdog: { underdog: true|false }   take the last-place bonus?
+   *   draft:    { draft: true|false }
+   *   discard:  { discard: [uid, …] }      optional discards from hand
+   */
+  endStep(pid, choice = {}) {
+    const { p, t } = this.requireStage(pid);
+    const st = t.stage;
+    if (st === 'underdog') {
+      if (choice.underdog) this.applyUnderdog(p, t);
+      this.passStage(p, t, st, choice.underdog ? `+${t.bonusMove} speed` : 'declined');
+      return this.enterStage(p, t, 'react');
     }
-    // 2. Draft
-    if (draft) {
-      const want = this.draftDistance(t);
-      t.draftMoved = this.moveCar(p, want);
-      t.drafted = true;
-      p.stats.drafts++;
-      this.logMsg(`${p.name} drafts +${t.draftMoved}.`);
+    if (st === 'react') {
+      if (t.cooled.length) this.logMsg(`${p.name} cools ${t.cooled.length} Smoke.`);
+      const bits = [];
+      if (t.flipped.length) bits.push(`flipped ${t.flipped.map((c) => this.cards[c.id].name).join(', ')}`);
+      if (t.boosts) bits.push(`boost +${t.boostSpeed}`);
+      if (t.cooled.length) bits.push(`cooled ${t.cooled.length}`);
+      this.passStage(p, t, st, bits.join(' · ') || '—');
+      return this.enterStage(p, t, 'draft');
     }
-    // 3. Corners
-    t.corners = this.resolveCorners(p, t);
-    // 4. Discard + clean up + refill
-    let discarded = 0;
-    for (const uid of discard) {
-      const i = p.hand.findIndex((c) => c.uid === uid);
-      if (i >= 0) {
-        p.discard.push(p.hand.splice(i, 1)[0]);
-        discarded++;
+    if (st === 'draft') {
+      if (choice.draft) {
+        t.draftMoved = this.moveCar(p, this.draftDistance(t));
+        t.drafted = true;
+        p.stats.drafts++;
+        this.logMsg(`${p.name} drafts +${t.draftMoved}.`);
       }
+      this.passStage(p, t, st, t.drafted ? `+${t.draftMoved}` : 'no draft');
+      return this.enterStage(p, t, 'corners');
     }
-    p.discard.push(...t.played, ...t.flipped, ...t.boostCards);
+    if (st === 'discard') {
+      const discard = [...new Set(choice.discard || [])];
+      for (const uid of discard) {
+        const c = p.hand.find((x) => x.uid === uid);
+        if (!c) throw err('Bad discard selection.');
+        if (this.cards[c.id].discardable === false) throw err(`${this.cards[c.id].name} can't be discarded.`);
+      }
+      for (const uid of discard) p.discard.push(p.hand.splice(p.hand.findIndex((c) => c.uid === uid), 1)[0]);
+      t.discarded = discard.length;
+      const bits = [];
+      if (t.paid) bits.push(`paid ${t.paid}♨`);
+      bits.push(t.discarded ? `${t.discarded} card${t.discarded > 1 ? 's' : ''}` : 'no extra cards');
+      this.passStage(p, t, st, bits.join(' · '));
+      return this.enterStage(p, t, 'draw');
+    }
+    throw err('Nothing to finish.');
+  }
+
+  /** DRAW (auto): spin-out cards arrive, hand refills, finish line, next player. */
+  finishTurn(p, t) {
+    t.stage = 'draw';
+    const f = t.shakenRule;
+    for (let i = 0; i < t.shaken; i++) this.addCard(p, this.rules.shakenCard, f?.shakenTo || 'hand');
     const before = p.hand.length;
     this.refill(p);
-    const drew = p.hand.length - before;
-    // 5. Finish line
-    if (!p.retired && !p.finished && p.car.pos >= this.laps * this.N) {
+    t.drew = Math.max(0, p.hand.length - before);
+    this.passStage(p, t, 'draw', `drew ${t.drew}${t.shaken ? ` + ${t.shaken} ${this.cards[this.rules.shakenCard].name}` : ''}`);
+    if (!p.retired && !p.finished && p.car.pos >= this.finishPos()) {
       p.finished = true;
       p.finishRound = this.round;
       p.finishSeq = this.finishSeq++;
@@ -638,22 +787,36 @@ export class Game {
     p.last = {
       round: this.round,
       gear: t.gear,
-      cards: t.played.map((c) => c.id),
-      flipped: t.flipped.map((c) => c.id),
-      boostCards: t.boostCards.map((c) => c.id),
+      cards: t.trailCards || [],
+      flipped: t.flippedIds || [],
+      boostCards: t.boostIds || [],
       revealed: t.revealed,
       speed: this.turnSpeed(t),
       cardSpeed: t.cardSpeed,
       bonusMove: t.bonusMove,
       boostSpeed: t.boostSpeed,
       boosted: t.boosts > 0,
-      cooled: cool.length,
+      cooled: t.cooled.length,
       drafted: t.drafted,
       draftMoved: t.draftMoved,
       corners: t.corners,
-      discarded,
-      drew,
+      paid: t.paid || 0,
+      discarded: t.discarded,
+      drew: t.drew,
+      trail: t.trail,
     };
+    this.history.push({
+      round: this.round,
+      pid: p.id,
+      gear: t.gear,
+      speed: this.turnSpeed(t),
+      boosted: t.boosts > 0,
+      drafted: t.drafted,
+      bonus: t.bonusTaken,
+      smoke: (t.paid || 0) + t.boosts * this.rules.boost.smokeCost,
+      spun: t.corners.some((c) => c.failed),
+      pos: p.car.pos,
+    });
     this.emit('turnEnd', p, t);
     this.turn = null;
     this.version++;
@@ -663,6 +826,10 @@ export class Game {
   resolveCorners(p, t) {
     const speed = this.cornerSpeedOf(t);
     const results = [];
+    // Card ids for the round summary, before the cards leave play.
+    t.trailCards = t.played.map((c) => c.id);
+    t.flippedIds = t.flipped.map((c) => c.id);
+    t.boostIds = t.boostCards.map((c) => c.id);
     for (const { corner, boundary } of this.cornersCrossed(t.startPos, p.car.pos)) {
       const info = {
         corner,
@@ -678,11 +845,10 @@ export class Game {
         results.push({ space: corner.space, limit: info.limit, speed: info.speed, cost: 0 });
         continue;
       }
-      if (p.engine >= cost) {
-        this.gainSmoke(p, cost);
-        p.stats.smokePaid += cost;
+      if (this.available(p, t) >= cost) {
+        t.owed += cost; // paid in the discard step
         results.push({ space: corner.space, limit: info.limit, speed: info.speed, cost });
-        this.logMsg(`${p.name} takes a ${info.limit} corner at ${info.speed}: −${cost} Smoke.`);
+        this.logMsg(`${p.name} takes a ${info.limit} corner at ${info.speed}: ${cost} Smoke.`);
         continue;
       }
       info.cost = cost;
@@ -700,8 +866,8 @@ export class Game {
     p.stats.spinouts++;
     let paid = 0;
     if (f.payWhatYouCan) {
-      paid = this.gainSmoke(p, p.engine);
-      p.stats.smokePaid += paid;
+      paid = this.available(p, t);
+      t.owed = p.engine; // the whole engine empties in the discard step
     }
     const what = `${p.name} overcooks a ${info.limit} corner at ${info.speed}`;
     if (f.retire) {
@@ -713,11 +879,12 @@ export class Game {
     else if (f.moveBack === 'turnStart') this.placeCar(p, t.startPos);
     const sc = f.shakenCards || {};
     const n = sc[t.gear] ?? sc.default ?? 0;
-    for (let i = 0; i < n; i++) this.addCard(p, this.rules.shakenCard, f.shakenTo || 'hand');
+    t.shaken += n; // they arrive in the draw step
+    t.shakenRule = f;
     if (f.resetGear) p.car.gear = f.resetGear;
     if (f.skipTurns) p.skipTurns += f.skipTurns;
     const bits = [];
-    if (paid) bits.push(`dumps ${paid} Smoke`);
+    if (paid) bits.push(`loses ${paid} more Smoke`);
     if (n) bits.push(`takes ${n} ${this.cards[this.rules.shakenCard].name}`);
     if (f.resetGear) bits.push(`drops to gear ${f.resetGear}`);
     if (f.skipTurns) bits.push(`misses ${f.skipTurns} round${f.skipTurns > 1 ? 's' : ''}`);
@@ -758,31 +925,47 @@ export class Game {
 
   // ───────────────────────────── automation ─────────────────────────────
 
-  /** Who are we waiting on? [{pid, kind:'plan'|'react'}] */
+  /** Who are we waiting on? [{pid, kind:'plan'|'react', stage}] */
   needsInput() {
     if (this.phase === 'plan') return this.runningOrder().filter((p) => !p.plan).map((p) => ({ pid: p.id, kind: 'plan' }));
-    if (this.phase === 'resolve' && this.turn) return [{ pid: this.turn.pid, kind: 'react' }];
+    if (this.phase === 'resolve' && this.turn) return [{ pid: this.turn.pid, kind: 'react', stage: this.turn.stage }];
     return [];
   }
 
-  /** Let the built-in AI act for a player (bots, timeouts, disconnects). */
-  autoPlay(pid, reason) {
+  /**
+   * Let the built-in AI act for a player (bots, timeouts, disconnects).
+   * Finishes their whole turn, or just the current step with { oneStep: true }.
+   */
+  autoPlay(pid, reason, { oneStep = false } = {}) {
     const p = this.player(pid);
     if (!p) return;
     if (this.phase === 'plan' && !p.plan && !p.finished && !p.retired) {
       const plan = botPlan(this, p);
       this.submitPlan(pid, plan.gear, plan.uids);
       if (reason) this.logMsg(`${p.name}: autopilot (${reason}).`, 'dim');
-    } else if (this.phase === 'resolve' && this.turn?.pid === pid) {
-      if (reason) this.logMsg(`${p.name}: autopilot (${reason}).`, 'dim');
-      if (botReact(this, p).boost) {
-        try {
-          this.boost(pid);
-        } catch {
-          /* ignore */
+      return;
+    }
+    if (this.phase !== 'resolve' || this.turn?.pid !== pid) return;
+    if (reason && t0Logged(this, pid)) this.logMsg(`${p.name}: autopilot (${reason}).`, 'dim');
+    const t = this.turn;
+    for (let guard = 0; this.turn === t && guard < 10; guard++) {
+      const st = t.stage;
+      if (st === 'underdog') this.endStep(pid, { underdog: botUnderdog(this, p) });
+      else if (st === 'react') {
+        const r = botReact(this, p);
+        for (const uid of r.cool) this.cool(pid, uid);
+        if (r.boost) {
+          try {
+            this.boost(pid);
+          } catch {
+            /* ignore */
+          }
         }
-      }
-      this.endTurn(pid, botFinish(this, p));
+        this.endStep(pid);
+      } else if (st === 'draft') this.endStep(pid, { draft: botDraft(this, p) });
+      else if (st === 'discard') this.endStep(pid, { discard: botDiscard(this, p) });
+      else break;
+      if (oneStep) break;
     }
   }
 
@@ -797,9 +980,18 @@ export class Game {
       turn = {
         pid: t.pid,
         gear: t.gear,
-        played: t.played.map((c) => c.id),
-        flipped: t.flipped.map((c) => c.id),
-        boostCards: t.boostCards.map((c) => c.id),
+        stage: t.stage,
+        trail: t.trail,
+        played: t.trailCards || t.played.map((c) => c.id),
+        flipped: t.flippedIds || t.flipped.map((c) => c.id),
+        boostCards: t.boostIds || t.boostCards.map((c) => c.id),
+        cooled: t.cooled,
+        owed: t.owed,
+        paid: t.paid || 0,
+        available: this.available(tp, t),
+        bonusTaken: t.bonusTaken,
+        corners: t.corners,
+        shaken: t.shaken,
         boostRevealed: t.boostRevealed,
         revealed: t.revealed,
         speed: this.turnSpeed(t),
@@ -816,7 +1008,11 @@ export class Game {
       if (tp === me) {
         const dTo = this.simulateMove(tp, turn.draftDistance);
         const extra = this.rules.draft.countsForCorners ? dTo - tp.car.pos : 0;
+        const bonus = this.rules.underdog.bonusMove;
+        const bTo = this.simulateMove(tp, bonus);
         turn.preview = {
+          bonusTo: bTo,
+          bonus: t.stage === 'underdog' ? this.cornerCost(t.startPos, bTo, turn.cornerSpeed + (this.rules.underdog.countsForCorners ? bonus : 0)) : null,
           stay: this.cornerCost(t.startPos, tp.car.pos, turn.cornerSpeed),
           draft: turn.canDraft ? this.cornerCost(t.startPos, dTo, turn.cornerSpeed + extra) : null,
           draftTo: dTo,
@@ -829,6 +1025,8 @@ export class Game {
       round: this.round,
       laps: this.laps,
       N: this.N,
+      sprint: this.sprint,
+      history: this.phase === 'finished' ? this.history : undefined,
       lanes: this.lanes,
       map: this.map,
       cornerLimits: this.map.corners.map((c) => this.cornerLimit(c)),

@@ -1,6 +1,7 @@
 // Track editor: draw a loop, place corners, export JSON for a mod or the lobby.
 
 import { renderTrack, el } from './shared/render.js';
+import { autoCorners } from './shared/auto-corners.js';
 
 const $ = (s) => document.querySelector(s);
 const svg = $('#ed-svg');
@@ -57,11 +58,13 @@ function draw() {
     return;
   }
   if (mode === 'path') {
+    const sprint = map.type === 'sprint';
     map.path.forEach((p, i) => {
+      const end = sprint && i === map.path.length - 1;
       const g = el('g', { class: 'pt', 'data-i': i, transform: `translate(${p[0]},${p[1]})` }, svg);
-      el('circle', { r: i === 0 ? 11 : 9, style: i === 0 ? 'fill:#fff' : '' }, g);
+      el('circle', { r: i === 0 || end ? 11 : 9, style: i === 0 ? 'fill:#fff' : end ? 'fill:#111;stroke:#fff' : '' }, g);
       const t = el('text', { 'text-anchor': 'middle', y: 3.5 }, g);
-      t.textContent = i;
+      t.textContent = end ? '🏁' : i;
     });
   }
   syncForm();
@@ -69,6 +72,8 @@ function draw() {
 
 function syncForm() {
   const set = (id, v) => document.activeElement !== $(id) && ($(id).value = v ?? '');
+  set('#f-type', map.type || 'loop');
+  $('#f-laps').disabled = map.type === 'sprint';
   set('#f-id', map.id);
   set('#f-name', map.name);
   set('#f-spaces', map.spaces);
@@ -91,6 +96,25 @@ function syncForm() {
 }
 
 // ── form → map ──
+$('#f-type').addEventListener('change', () => {
+  map.type = $('#f-type').value;
+  if (map.type === 'sprint') map.laps = 1;
+  else if (map.laps < 2) map.laps = 2;
+  save();
+  draw();
+});
+$('#ed-auto').onclick = () => {
+  try {
+    map.corners = autoCorners(map);
+    selCorner = null;
+    save();
+    draw();
+  } catch (e) {
+    $('#ed-err').textContent = e.message;
+    $('#ed-err').classList.remove('hidden');
+  }
+};
+
 for (const [id, key, num] of [
   ['#f-id', 'id'],
   ['#f-name', 'name'],
@@ -155,19 +179,25 @@ svg.addEventListener('pointerdown', (e) => {
       return;
     }
     if (e.button !== 0 || ptEl) return;
-    // Insert into the segment whose midpoint is closest to the click.
+    // Insert into the segment closest to the click.
     const [x, y] = svgPoint(e);
+    const P = map.path;
+    const open = map.type === 'sprint';
     let best = 0;
     let bd = Infinity;
-    map.path.forEach((a, i) => {
-      const b = map.path[(i + 1) % map.path.length];
-      const d = distToSeg(x, y, a, b);
+    P.forEach((a, i) => {
+      if (open && i === P.length - 1) return; // no segment from the finish back to the start
+      const d = distToSeg(x, y, a, P[(i + 1) % P.length]);
       if (d < bd) {
         bd = d;
         best = i;
       }
     });
-    map.path.splice(best + 1, 0, [x, y]);
+    // Sprint: clicking beyond an end extends the road there.
+    const beyond = (end, prev) => (x - end[0]) * (end[0] - prev[0]) + (y - end[1]) * (end[1] - prev[1]) > 0;
+    if (open && best === 0 && beyond(P[0], P[1])) P.unshift([x, y]);
+    else if (open && best === P.length - 2 && beyond(P[P.length - 1], P[P.length - 2])) P.push([x, y]);
+    else P.splice(best + 1, 0, [x, y]);
     save();
     draw();
   } else {
@@ -179,7 +209,8 @@ svg.addEventListener('pointerdown', (e) => {
     const [x, y] = svgPoint(e);
     const near = T.nearest(x, y);
     if (near.dist > T.width) return;
-    const space = Math.round((near.s / T.total) * map.spaces) % map.spaces;
+    let space = Math.round((near.s / T.total) * map.spaces);
+    space = map.type === 'sprint' ? Math.max(1, Math.min(map.spaces - 1, space)) : space % map.spaces;
     const existing = map.corners.findIndex((c) => c.space === space);
     if (existing >= 0) selCorner = existing;
     else {
@@ -204,7 +235,7 @@ svg.addEventListener('contextmenu', (e) => {
   const ptEl = e.target.closest('.pt');
   if (!ptEl) return;
   e.preventDefault();
-  if (map.path.length <= 3) return;
+  if (map.path.length <= (map.type === 'sprint' ? 2 : 3)) return;
   map.path.splice(Number(ptEl.dataset.i), 1);
   save();
   draw();
@@ -247,7 +278,7 @@ $('#ed-new').onclick = () => {
 $('#ed-apply').onclick = () => {
   try {
     const m = JSON.parse($('#ed-json').value);
-    if (!Array.isArray(m.path) || m.path.length < 3) throw new Error('"path" needs at least 3 points');
+    if (!Array.isArray(m.path) || m.path.length < (m.type === 'sprint' ? 2 : 3)) throw new Error('"path" needs more points');
     map = { ...structuredClone(BLANK), ...m };
     selCorner = null;
     save();

@@ -178,9 +178,18 @@ export function drawGrandstand(svg, map, T) {
   if (cfg.grandstand === false) return;
   const rand = rng(`${map.id}-crowd`);
   const len = (T.total / T.N) * 6;
-  const mid = T.pointAt(-(T.total / T.N) * 1.5);
-  const side = cfg.grandstandSide ?? T.outside(mid);
+  // Beside the finish straight: just before the line on a loop, the last stretch on a sprint.
+  const mid = T.pointAt(T.closed ? -(T.total / T.N) * 1.5 : T.total - (T.total / T.N) * 3);
   const off = T.width / 2 + 24;
+  // Outside of the track, unless that would push the stand off the edge of the map.
+  const [w, h] = map.size || [1000, 650];
+  const fits = (sd) => {
+    const x = mid.x + mid.nx * sd * (off + 40);
+    const y = mid.y + mid.ny * sd * (off + 40);
+    return x > 0 && y > 0 && x < w && y < h;
+  };
+  let side = cfg.grandstandSide ?? T.outside(mid);
+  if (cfg.grandstandSide == null && !fits(side) && fits(-side)) side = -side;
   const g = el('g', { class: 'grandstand', transform: `translate(${(mid.x + mid.nx * side * off).toFixed(1)},${(mid.y + mid.ny * side * off).toFixed(1)}) rotate(${mid.angle.toFixed(1)})` }, svg);
   const dir = side; // rows step away from the track
   el('polygon', { points: poly([[-len / 2, 0], [len / 2, 0], [len / 2 - 6, dir * 34], [-len / 2 + 6, dir * 34]]), fill: '#0000003a', transform: 'translate(3,4)' }, g);
